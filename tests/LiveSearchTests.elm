@@ -4,7 +4,7 @@ import Api
 import Expect
 import Test exposing (Test, describe, test)
 import Types
-import Update
+import Update exposing (searchQueries)
 
 
 discoverQueryModel : String -> Types.Model
@@ -169,6 +169,28 @@ suite =
                         [ .reqLiveSearchAcc >> Expect.equal Nothing
                         , .reqSearchPending >> Expect.equal Nothing
                         ]
+        , describe "searchQueries year handling"
+            [ test "adds year to single name" <|
+                \_ ->
+                    searchQueries (Just 2024) "Dune" Nothing
+                        |> Expect.equal [ "Dune 2024" ]
+            , test "adds year to both name and original name" <|
+                \_ ->
+                    searchQueries (Just 2006) "Pan's Labyrinth" (Just "El laberinto del fauno")
+                        |> Expect.equal [ "Pan's Labyrinth 2006", "El laberinto del fauno 2006" ]
+            , test "does not duplicate year when already present" <|
+                \_ ->
+                    searchQueries (Just 2049) "Blade Runner 2049" Nothing
+                        |> Expect.equal [ "Blade Runner 2049" ]
+            , test "no year keeps the bare name" <|
+                \_ ->
+                    searchQueries Nothing "Dune" Nothing
+                        |> Expect.equal [ "Dune" ]
+            , test "original same as name yields a single year-tagged query" <|
+                \_ ->
+                    searchQueries (Just 2024) "Dune" (Just "Dune")
+                        |> Expect.equal [ "Dune 2024" ]
+            ]
         ]
 
 

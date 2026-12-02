@@ -1,4 +1,4 @@
-module Update exposing (update)
+module Update exposing (searchQueries, update)
 
 import Api
 import Http
@@ -509,7 +509,7 @@ update msg model =
                         , reqSearchPending = Nothing
                     }
             in
-            ( model2, searchIndexersCmd model2 (searchQueries item.name item.originalName) )
+            ( model2, searchIndexersCmd model2 (searchQueries item.year item.name item.originalName) )
 
         PickShow item ->
             -- m60: a SHOW card in Discover opens the series picker
@@ -568,7 +568,7 @@ update msg model =
 
                 qs =
                     List.map (\base -> base ++ " S" ++ pad2 season ++ "E" ++ pad2 ep)
-                        (searchQueries seriesName (model.discoverShow |> Maybe.andThen .originalName))
+                        (searchQueries (model.discoverShow |> Maybe.andThen .year) seriesName (model.discoverShow |> Maybe.andThen .originalName))
 
                 model2 =
                     { model
@@ -595,7 +595,7 @@ update msg model =
 
                 qs =
                     List.map (\base -> base ++ " S" ++ pad2 season)
-                        (searchQueries seriesName (model.discoverShow |> Maybe.andThen .originalName))
+                        (searchQueries (model.discoverShow |> Maybe.andThen .year) seriesName (model.discoverShow |> Maybe.andThen .originalName))
 
                 model2 =
                     { model
@@ -1133,18 +1133,35 @@ searchIndexersCmd model queries =
 name plus the TMDB original title when it exists and differs -- so
 torrent searches also cover the original language (Pan's Labyrinth ->
 "El laberinto del fauno"). -}
-searchQueries : String -> Maybe String -> List String
-searchQueries name mOriginal =
+searchQueries : Maybe Int -> String -> Maybe String -> List String
+searchQueries mYear name mOriginal =
+    let
+        addYear base =
+            case mYear of
+                Just year ->
+                    let
+                        yearStr =
+                            String.fromInt year
+                    in
+                    if String.contains yearStr base then
+                        base
+
+                    else
+                        base ++ " " ++ yearStr
+
+                Nothing ->
+                    base
+    in
     case mOriginal of
         Just orig ->
             if String.isEmpty orig || String.toLower orig == String.toLower name then
-                [ name ]
+                [ addYear name ]
 
             else
-                [ name, orig ]
+                [ addYear name, addYear orig ]
 
         Nothing ->
-            [ name ]
+            [ addYear name ]
 
 
 httpErrorToString : Http.Error -> String
