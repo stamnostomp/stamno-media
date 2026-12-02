@@ -693,6 +693,7 @@ update msg model =
                     , sizeBytes = rel.sizeBytes
                     , magnet = rel.magnet
                     , downloadUrl = rel.downloadUrl
+                    , seeders = rel.seeders
                     }
             in
             ( { model | reqLoading = True, reqNotice = Nothing }
@@ -715,6 +716,9 @@ update msg model =
                             notice =
                                 if code == 409 then
                                     "ALREADY IN PROGRESS"
+
+                                else if code == 400 then
+                                    "REJECTED: 0-SEEDER RELEASE (pick another release)"
 
                                 else
                                     "REQUEST FAILED"

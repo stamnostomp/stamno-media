@@ -231,4 +231,60 @@ suite =
                         Api.Item "1" "Shrek.2001.1080p.mp4" 100 "video/mp4" "Shrek" "Movie" Nothing Nothing Nothing [] ""
                 in
                 Expect.equal (Api.episodeLabel mv) Nothing
+        , describe "encodeCreateRequest produces Seeders field only when Just"
+            [ test "encodeCreateRequest with seeders=Just 7 includes Seeders:7" <|
+                \_ ->
+                    let
+                        payload =
+                            { title = "Dune"
+                            , year = Nothing
+                            , tmdbId = Nothing
+                            , season = Nothing
+                            , episode = Nothing
+                            , mediaType = Nothing
+                            , trackerId = Nothing
+                            , release = Nothing
+                            , sizeBytes = Nothing
+                            , magnet = Nothing
+                            , downloadUrl = Nothing
+                            , seeders = Just 7
+                            }
+
+                        encoded =
+                            Api.encodeCreateRequest payload
+                    in
+                    case Decode.decodeValue (Decode.field "Seeders" Decode.int) encoded of
+                        Ok 7 ->
+                            Expect.pass
+
+                        _ ->
+                            Expect.fail "expected Seeders:7 in encoded payload"
+            , test "encodeCreateRequest with seeders=Nothing omits Seeders key" <|
+                \_ ->
+                    let
+                        payload =
+                            { title = "Dune"
+                            , year = Nothing
+                            , tmdbId = Nothing
+                            , season = Nothing
+                            , episode = Nothing
+                            , mediaType = Nothing
+                            , trackerId = Nothing
+                            , release = Nothing
+                            , sizeBytes = Nothing
+                            , magnet = Nothing
+                            , downloadUrl = Nothing
+                            , seeders = Nothing
+                            }
+
+                        encoded =
+                            Api.encodeCreateRequest payload
+                    in
+                    case Decode.decodeValue (Decode.field "Seeders" Decode.int) encoded of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "Seeders key should be absent when seeders=Nothing"
+            ]
         ]

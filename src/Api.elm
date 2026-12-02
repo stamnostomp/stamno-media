@@ -15,6 +15,7 @@ module Api exposing
     , SeriesSeason
     , Tracker
     , discoverItemDecoder
+    , encodeCreateRequest
     , qParams
     , releaseDecoder
     , searchResultsDecoder
@@ -883,6 +884,7 @@ type alias CreateRequestPayload =
     , sizeBytes : Maybe Int
     , magnet : Maybe String
     , downloadUrl : Maybe String
+    , seeders : Maybe Int
     }
 
 
@@ -910,6 +912,7 @@ encodeCreateRequest p =
             ++ encodeMaybe "SizeBytes" Encode.int p.sizeBytes
             ++ encodeMaybe "Magnet" Encode.string p.magnet
             ++ encodeMaybe "DownloadUrl" Encode.string p.downloadUrl
+            ++ encodeMaybe "Seeders" Encode.int p.seeders
 
 
 {-| m93: POST /Users/Logout — revoke the session server-side (the HttpOnly
