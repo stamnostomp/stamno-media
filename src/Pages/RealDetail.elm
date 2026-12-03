@@ -2,10 +2,11 @@ module Pages.RealDetail exposing (view)
 
 import Api
 import Components exposing (displayRowCard, formatBytes, groupForDisplay, posterImage)
-import Html exposing (Html, button, div, form, input, option, select, span, text)
-import Html.Attributes exposing (class, disabled, placeholder, style, type_, value)
+import Html exposing (Html, button, dd, details, div, dl, dt, form, input, option, select, span, summary, text)
+import Html.Attributes exposing (attribute, class, disabled, placeholder, style, type_, value)
 import Html.Events exposing (onClick, onInput, onSubmit)
 import Pages.Series
+import Tuple
 import Types exposing (Model, Msg(..))
 
 
@@ -145,48 +146,53 @@ itemDetailView model item =
                         ]
                         [ div [ class "f1 ttu b tracked-wide fg-primary" ]
                             [ text (Maybe.withDefault item.title (metaField model .title)) ]
-                        , div [ class "flex items-center gap-3 f6 fg-secondary flex-wrap" ]
-                            ([ span [] [ text (formatBytes item.size) ]
-                             , span [] [ text "·" ]
-                             , span [] [ text item.mime ]
-                             ]
-                                ++ (case metaField model .year of
-                                        Just y ->
-                                            [ span [] [ text "·" ], span [] [ text (String.fromInt y) ] ]
+                        , details [ class "bg-panel ba b--default" ]
+                            [ summary [ class "pa2 f6 fg-secondary pointer" ] [ text "Details" ]
+                            , div [ class "pa2" ]
+                                [ div [ class "flex items-center gap-3 f6 fg-secondary flex-wrap" ]
+                                    ([ span [] [ text (formatBytes item.size) ]
+                                     , span [] [ text "·" ]
+                                     , span [] [ text item.mime ]
+                                     ]
+                                        ++ (case metaField model .year of
+                                                Just y ->
+                                                    [ span [] [ text "·" ], span [] [ text (String.fromInt y) ] ]
+
+                                                Nothing ->
+                                                    []
+                                           )
+                                        ++ (case metaField model .rating of
+                                                Just r ->
+                                                    [ span [] [ text "·" ], span [] [ text ("RATING " ++ String.fromFloat r) ] ]
+
+                                                Nothing ->
+                                                    []
+                                           )
+                                       )
+                                , div [ class "flex items-center gap-2 flex-wrap mt2" ]
+                                    (case model.itemMeta of
+                                        Just m ->
+                                            List.map (\g -> span [ class "ba b--default f7 ttu tracked-wide fg-muted pa1" ] [ text g ]) m.genres
 
                                         Nothing ->
                                             []
-                                   )
-                                ++ (case metaField model .rating of
-                                        Just r ->
-                                            [ span [] [ text "·" ], span [] [ text ("RATING " ++ String.fromFloat r) ] ]
+                                    )
+                                , div [ class "f5 fg-secondary lh-copy mt2" ]
+                                    [ text
+                                        (case model.itemMeta of
+                                            Just m ->
+                                                case m.overview of
+                                                    Just o ->
+                                                        o
 
-                                        Nothing ->
-                                            []
-                                   )
-                               )
-                        , div [ class "flex items-center gap-2 flex-wrap" ]
-                            (case model.itemMeta of
-                                Just m ->
-                                    List.map (\g -> span [ class "ba b--default f7 ttu tracked-wide fg-muted pa1" ] [ text g ]) m.genres
-
-                                Nothing ->
-                                    []
-                            )
-                        , div [ class "f5 fg-secondary lh-copy" ]
-                            [ text
-                                (case model.itemMeta of
-                                    Just m ->
-                                        case m.overview of
-                                            Just o ->
-                                                o
+                                                    Nothing ->
+                                                        fallbackDesc item
 
                                             Nothing ->
                                                 fallbackDesc item
-
-                                    Nothing ->
-                                        fallbackDesc item
-                                )
+                                        )
+                                    ]
+                                ]
                             ]
                         , viewProgress maybeProgress
                         , div [ class "flex gap-4 mt2 items-center" ]
@@ -204,19 +210,33 @@ itemDetailView model item =
                                 ]
                             ]
                                 ++ (if List.length item.versions > 1 then
-                                    [ select
-                                        [ class "bg-panel fg-primary ba b--default pa2"
-                                        , onInput (SelectVersion << Maybe.withDefault 0 << String.toInt)
-                                        , value (String.fromInt model.selectedVersion)
-                                        ]
-                                        (List.indexedMap
-                                            (\idx v ->
-                                                option
-                                                    ([ value (String.fromInt idx) ] ++ if idx == model.selectedVersion then [ Html.Attributes.selected True ] else [])
-                                                    [ text (basename v) ]
+                                    [ let
+                                        selectedBasename : String
+                                        selectedBasename =
+                                            case List.indexedMap (\idx v -> (idx, basename v)) item.versions
+                                                |> List.filter (\t -> Tuple.first t == model.selectedVersion)
+                                                |> List.head
+                                            of
+                                                Just (_, name) -> name
+                                                Nothing -> ""
+                                    in
+                                    details [ class "bg-panel ba b--default" ]
+                                        [ summary [ class "pa2 f6 fg-primary pointer" ]
+                                            [ text ("Version: " ++ selectedBasename) ]
+                                        , select
+                                            [ class "bg-panel fg-primary ba b--default pa2 w-100"
+                                            , onInput (SelectVersion << Maybe.withDefault 0 << String.toInt)
+                                            , value (String.fromInt model.selectedVersion)
+                                            ]
+                                            (List.indexedMap
+                                                (\idx v ->
+                                                    option
+                                                        ([ value (String.fromInt idx) ] ++ if idx == model.selectedVersion then [ Html.Attributes.selected True ] else [])
+                                                        [ text (basename v) ]
+                                                )
+                                                item.versions
                                             )
-                                            item.versions
-                                        )
+                                        ]
                                     ]
                                     else
                                     []
