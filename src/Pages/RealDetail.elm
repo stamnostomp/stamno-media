@@ -2,7 +2,7 @@ module Pages.RealDetail exposing (view)
 
 import Api
 import Components exposing (displayRowCard, formatBytes, groupForDisplay, posterImage)
-import Html exposing (Html, button, div, form, input, span, text)
+import Html exposing (Html, button, div, form, input, option, select, span, text)
 import Html.Attributes exposing (class, disabled, placeholder, style, type_, value)
 import Html.Events exposing (onClick, onInput, onSubmit)
 import Pages.Series
@@ -189,8 +189,8 @@ itemDetailView model item =
                                 )
                             ]
                         , viewProgress maybeProgress
-                        , div [ class "flex gap-4 mt2" ]
-                            [ button
+                        , div [ class "flex gap-4 mt2 items-center" ]
+                            ([ button
                                 [ class "btn btn-primary"
                                 , onClick (OpenRealPlayer item)
                                 ]
@@ -202,16 +202,34 @@ itemDetailView model item =
                                         "▶ Play"
                                     )
                                 ]
-                            , if isAdmin model then
-                                button
-                                    [ class "btn"
-                                    , onClick (OpenMetaPicker item)
-                                    ]
-                                    [ text "METADATA" ]
-
-                              else
-                                text ""
                             ]
+                                ++ (if List.length item.versions > 1 then
+                                    [ select
+                                        [ class "bg-panel fg-primary ba b--default pa2"
+                                        , onInput (SelectVersion << Maybe.withDefault 0 << String.toInt)
+                                        , value (String.fromInt model.selectedVersion)
+                                        ]
+                                        (List.indexedMap
+                                            (\idx v ->
+                                                option
+                                                    ([ value (String.fromInt idx) ] ++ if idx == model.selectedVersion then [ Html.Attributes.selected True ] else [])
+                                                    [ text (basename v) ]
+                                            )
+                                            item.versions
+                                        )
+                                    ]
+                                    else
+                                    []
+                                   )
+                                ++ [ if isAdmin model then
+                                        button
+                                            [ class "btn"
+                                            , onClick (OpenMetaPicker item)
+                                            ]
+                                            [ text "METADATA" ]
+                                    else
+                                        text ""
+                                    ])
                         , if isMetaPickerFor model item then
                             metaPickerView model
 
@@ -342,3 +360,19 @@ metaResultRow r =
                 ++ "  -  tmdb:" ++ String.fromInt r.tmdbId
             )
         ]
+
+
+{-| m106: extract the basename (last path component) from a file path. -}
+basename : String -> String
+basename path =
+    case String.split "/" path of
+        [] ->
+            ""
+
+        parts ->
+            case List.reverse parts of
+                [] ->
+                    ""
+
+                hd :: _ ->
+                    hd

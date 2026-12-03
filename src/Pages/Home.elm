@@ -119,6 +119,7 @@ continueToItem c =
     , itemEpisode = c.itemEpisode
     , genres = []
     , path = c.path
+    , versions = []
     }
 
 

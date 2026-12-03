@@ -51,6 +51,7 @@ module Api exposing
     , subtitleUrl
     , searchReleases
     , streamUrl
+    , streamUrlVersion
     , transcodingSrc
     , episodeLabel
 
@@ -91,6 +92,7 @@ type alias Item =
     , itemEpisode : Maybe Int
     , genres : List String
     , path : String
+    , versions : List String
     }
 
 
@@ -168,11 +170,26 @@ itemGenresField =
             )
         )
 
+
+{-| m106: item versions list from lowercase `versions` or PascalCase `Versions`,
+default []. -}
+itemVersionsField : Decoder (List String)
+itemVersionsField =
+    Decode.map (Maybe.withDefault [])
+        (Decode.maybe
+            (Decode.oneOf
+                [ Decode.field "versions" (Decode.list Decode.string)
+                , Decode.field "Versions" (Decode.list Decode.string)
+                ]
+            )
+        )
+
+
 {-| 7-field constructor; itemSeason/itemEpisode are layered on by map2
-(the pinned elm/json has no map9+). -}
-mkItem : String -> String -> Int -> String -> String -> String -> Maybe String -> Item
-mkItem id title size mime displayTitle itemType seriesName =
-    Item id title size mime displayTitle itemType seriesName Nothing Nothing [] ""
+(the pinned elm/json has no map9+). m106: added versions parameter. -}
+mkItem : String -> String -> Int -> String -> String -> String -> Maybe String -> List String -> Item
+mkItem id title size mime displayTitle itemType seriesName versions =
+    Item id title size mime displayTitle itemType seriesName Nothing Nothing [] "" versions
 
 
 {-| m77: optional file path (lowercase `path` from /library, PascalCase
@@ -192,26 +209,30 @@ pathField =
 itemDecoder : Decoder Item
 itemDecoder =
     Decode.map2 (\i p -> { i | path = p })
-        (Decode.map2 (\i md -> { i | displayTitle = Maybe.withDefault i.title md })
-            (Decode.map2 (\i gs -> { i | genres = gs })
-                (Decode.map2 (\i se -> { i | itemSeason = se })
-                    (Decode.map2 (\i ep -> { i | itemEpisode = ep })
-                        (Decode.map7 mkItem
-                        (Decode.field "id" Decode.string)
-                        (Decode.field "title" Decode.string)
-                        (Decode.field "size" Decode.int)
-                        (Decode.field "mime" Decode.string)
-                        (Decode.succeed "")
-                            itemTypeField
-                            seriesNameField
+        (Decode.map2 (\i vs -> { i | versions = vs })
+            (Decode.map2 (\i md -> { i | displayTitle = Maybe.withDefault i.title md })
+                (Decode.map2 (\i gs -> { i | genres = gs })
+                    (Decode.map2 (\i se -> { i | itemSeason = se })
+                        (Decode.map2 (\i ep -> { i | itemEpisode = ep })
+                            (Decode.map8 mkItem
+                            (Decode.field "id" Decode.string)
+                            (Decode.field "title" Decode.string)
+                            (Decode.field "size" Decode.int)
+                            (Decode.field "mime" Decode.string)
+                            (Decode.succeed "")
+                                itemTypeField
+                                seriesNameField
+                                itemVersionsField
+                            )
+                            itemEpisodeField
                         )
-                        itemEpisodeField
+                        itemSeasonField
                     )
-                    itemSeasonField
+                    itemGenresField
                 )
-                itemGenresField
+                displayTitleField
             )
-            displayTitleField
+            itemVersionsField
         )
         pathField
 
@@ -756,6 +777,14 @@ the <video src> (which cannot carry the X-Emby-Token header). -}
 streamUrl : Maybe String -> String -> String
 streamUrl token id =
     baseUrl ++ "/stream/" ++ id
+
+
+{-| m106: stream URL with version query parameter for multi-version items.
+0-based index into the item's Versions list (from backend), default 0.
+-}
+streamUrlVersion : Maybe String -> String -> Int -> String
+streamUrlVersion token id n =
+    streamUrl token id ++ (if n == 0 then "" else "?version=" ++ String.fromInt n)
 
 
 {-| One media request from GET /Requests (m20a/m20b backend, PascalCase).
