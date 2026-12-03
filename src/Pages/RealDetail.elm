@@ -221,21 +221,23 @@ itemDetailView model item =
                                                 Nothing -> ""
                                     in
                                     details [ class "bg-panel ba b--default" ]
-                                        [ summary [ class "pa2 f6 fg-primary pointer" ]
+                                        [ summary [ class "pa2 f6 fg-secondary pointer" ]
                                             [ text ("Version: " ++ selectedBasename) ]
-                                        , select
-                                            [ class "bg-panel fg-primary ba b--default pa2 w-100"
-                                            , onInput (SelectVersion << Maybe.withDefault 0 << String.toInt)
-                                            , value (String.fromInt model.selectedVersion)
-                                            ]
-                                            (List.indexedMap
-                                                (\idx v ->
-                                                    option
-                                                        ([ value (String.fromInt idx) ] ++ if idx == model.selectedVersion then [ Html.Attributes.selected True ] else [])
-                                                        [ text (basename v) ]
+                                        , div [ class "pa2" ]
+                                            [ select
+                                                [ class "bg-panel fg-primary ba b--default pa2 w-100"
+                                                , onInput (SelectVersion << Maybe.withDefault 0 << String.toInt)
+                                                , value (String.fromInt model.selectedVersion)
+                                                ]
+                                                (List.indexedMap
+                                                    (\idx v ->
+                                                        option
+                                                            ([ value (String.fromInt idx) ] ++ if idx == model.selectedVersion then [ Html.Attributes.selected True ] else [])
+                                                            [ text (basename v) ]
+                                                    )
+                                                    item.versions
                                                 )
-                                                item.versions
-                                            )
+                                            ]
                                         ]
                                     ]
                                     else
