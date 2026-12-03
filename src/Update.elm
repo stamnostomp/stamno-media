@@ -61,6 +61,7 @@ update msg model =
                 , seriesDetail = Nothing
                 , seriesSeason = Nothing
                 , previousScreen = model.screen
+                , selectedVersion = 0  -- m106: reset to first version when opening a new detail page
               }
               -- m34: fetch the stored TMDB metadata for the detail page
             , Cmd.batch
@@ -81,6 +82,9 @@ update msg model =
 
         SetMetaQuery q ->
             ( { model | metaQuery = q }, Cmd.none )
+
+        SelectVersion n ->
+            ( { model | selectedVersion = n }, Cmd.none )
 
         MetaSearchSubmit ->
             case model.metaPickerFor of

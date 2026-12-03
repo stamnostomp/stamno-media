@@ -20,6 +20,7 @@ mkItem id itemType seriesName season episode =
     , itemEpisode = episode
     , genres = []
     , path = ""
+    , versions = []
     }
 
 

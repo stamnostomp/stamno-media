@@ -142,6 +142,7 @@ type alias Model =
     , metaRetried : Bool   -- m92: one automatic retry of a failed TMDB remote search
     , metaType : String    -- m92: the type (movie/tv) of the in-flight meta search
     , metaNote : Maybe String
+    , selectedVersion : Int  -- m106: selected version index (0-based) for multi-version items
     }
 
 
@@ -213,6 +214,7 @@ init _ =
       , metaRetried = False
       , metaType = "movie"
       , metaNote = Nothing
+      , selectedVersion = 0  -- m106: default to first version (index 0)
       }
     , Cmd.batch
         [ Task.perform GotViewport Dom.getViewport
@@ -239,6 +241,7 @@ type Msg
     | GotRemoteSearch (Result Http.Error (List Api.RemoteSearchResult))
     | PickTmdb Api.RemoteSearchResult
     | GotSetTmdb (Result Http.Error Api.ItemMetadata)
+    | SelectVersion Int  -- m106: user selected a different version from the dropdown
     | OpenSeries String
     | GotSeriesSearch (Result Http.Error (List Api.SeriesHit))
     | GotSeriesEpisodes (Result Http.Error Api.SeriesDetail)
