@@ -60,7 +60,20 @@ module Api exposing
     , remoteSearchDecoder
     , fetchRemoteSearch
     , setItemTmdb
-    , itemDecoder)
+    , itemDecoder
+
+    , TorrentInfo
+    , TorrentConnectionStatus
+    , TorrentsPage
+    , fetchTorrents
+    , fetchTorrentStatus
+    , addTorrentMagnet
+    , addTorrentUrl
+    , pauseTorrent
+    , resumeTorrent
+    , reannounceTorrent
+    , removeTorrent
+    )
 
 {-| Client for the functonal-media-server HTTP API. Progress reporting
 (POST /progress) is done directly from JS in index.html on a timer, not
@@ -1401,5 +1414,337 @@ fetchSeriesEpisodes token seriesId toMsg =
         , body = Http.emptyBody
         , expect = Http.expectJson toMsg seriesDetailDecoder
         , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+-- TORRENTS -----------------------------------------------------------------
+-- Phase 6 torrent management UI, wired to the existing Torrents API:
+-- GET /Torrents, GET /Torrents/Status, POST /Torrents/Magnet,
+-- POST /Torrents/Url, POST /Torrents/:id/{Pause,Resume,Reannounce},
+-- DELETE /Torrents/:id?deleteData=true|false. All shapes are PascalCase
+-- (matching the Deluge-backed backend) with tolerant defaults.
+
+{-| One torrent from GET /Torrents. Rates are bytes/s, Progress is 0-100,
+Eta is seconds (huge sentinel means unknown/infinite), TotalSize/Downloaded
+are bytes. -}
+type alias TorrentInfo =
+    { id : String
+    , name : String
+    , state : String
+    , progress : Float
+    , downloadRate : Float
+    , uploadRate : Float
+    , seeds : Int
+    , peers : Int
+    , totalSeeds : Int
+    , totalPeers : Int
+    , totalSize : Float
+    , downloaded : Float
+    , eta : Float
+    , ratio : Float
+    , savePath : String
+    , distributedCopies : Float
+    , totalDone : Float
+    }
+
+
+torrentField : String -> Decoder a -> a -> Decoder a
+torrentField key dec fallback =
+    Decode.map (Maybe.withDefault fallback) (Decode.maybe (Decode.field key dec))
+
+
+mkTorrentInfo : String -> String -> String -> Float -> Float -> Float -> Int -> Int -> TorrentInfo
+mkTorrentInfo id name state progress downloadRate uploadRate seeds peers =
+    TorrentInfo id name state progress downloadRate uploadRate seeds peers 0 0 0 0 0 0 "" 0 0
+
+
+torrentInfoDecoder : Decoder TorrentInfo
+torrentInfoDecoder =
+    -- map8 is the largest mapN in the pinned elm/json; the remaining fields
+    -- are layered with map2. mkTorrentInfo fills the extra 9 fields with 0 /
+    -- "" defaults before they are overwritten below.
+    Decode.map2 (\t v -> { t | totalDone = v })
+        (Decode.map2 (\t v -> { t | distributedCopies = v })
+            (Decode.map2 (\t v -> { t | savePath = v })
+                (Decode.map2 (\t v -> { t | ratio = v })
+                    (Decode.map2 (\t v -> { t | eta = v })
+                        (Decode.map2 (\t v -> { t | downloaded = v })
+                            (Decode.map2 (\t v -> { t | totalSize = v })
+                                (Decode.map2 (\t v -> { t | totalPeers = v })
+                                    (Decode.map2 (\t v -> { t | totalSeeds = v })
+                                        (Decode.map8 mkTorrentInfo
+                                            (torrentField "Id" Decode.string "")
+                                            (torrentField "Name" Decode.string "")
+                                            (torrentField "State" Decode.string "")
+                                            (torrentField "Progress" Decode.float 0)
+                                            (torrentField "DownloadRate" Decode.float 0)
+                                            (torrentField "UploadRate" Decode.float 0)
+                                            (torrentField "Seeds" Decode.int 0)
+                                            (torrentField "Peers" Decode.int 0)
+                                        )
+                                        (torrentField "TotalSeeds" Decode.int 0)
+                                    )
+                                    (torrentField "TotalPeers" Decode.int 0)
+                                )
+                                (torrentField "TotalSize" Decode.float 0)
+                            )
+                            (torrentField "Downloaded" Decode.float 0)
+                        )
+                        (torrentField "Eta" Decode.float 0)
+                    )
+                    (torrentField "Ratio" Decode.float 0)
+                )
+                (torrentField "SavePath" Decode.string "")
+            )
+            (torrentField "DistributedCopies" Decode.float 0)
+        )
+        (torrentField "TotalDone" Decode.float 0)
+
+
+{-| GET /Torrents envelope: {"Torrents": [...], "TotalRecordCount": n,
+"DownloaderError": string|null}. Also accepts a bare array. -}
+type alias TorrentsPage =
+    { torrents : List TorrentInfo
+    , totalRecordCount : Int
+    , downloaderError : Maybe String
+    }
+
+
+torrentsEnvelopeDecoder : Decoder TorrentsPage
+torrentsEnvelopeDecoder =
+    Decode.map2
+        (\( ts, mCount ) err ->
+            TorrentsPage ts (Maybe.withDefault (List.length ts) mCount) err
+        )
+        (Decode.map2 Tuple.pair
+            (Decode.field "Torrents" (Decode.list torrentInfoDecoder))
+            (Decode.maybe (Decode.field "TotalRecordCount" Decode.int))
+        )
+        (Decode.maybe (Decode.field "DownloaderError" Decode.string))
+
+
+torrentsPageDecoder : Decoder TorrentsPage
+torrentsPageDecoder =
+    Decode.oneOf
+        [ torrentsEnvelopeDecoder
+        , Decode.list torrentInfoDecoder
+            |> Decode.map (\ts -> TorrentsPage ts (List.length ts) Nothing)
+        ]
+
+
+fetchTorrents : Maybe String -> (Result Http.Error TorrentsPage -> msg) -> Cmd msg
+fetchTorrents token toMsg =
+    Http.request
+        { method = "GET"
+        , headers = authHeader token
+        , url = baseUrl ++ "/Torrents"
+        , body = Http.emptyBody
+        , expect = Http.expectJson toMsg torrentsPageDecoder
+        , timeout = Just 15000
+        , tracker = Nothing
+        }
+
+
+{-| GET /Torrents/Status -> {"Ok": bool, "Connected": bool,
+"Error": string|null, "Version": string|null}. -}
+type alias TorrentConnectionStatus =
+    { ok : Bool
+    , connected : Bool
+    , error : Maybe String
+    , version : Maybe String
+    }
+
+
+torrentConnectionStatusDecoder : Decoder TorrentConnectionStatus
+torrentConnectionStatusDecoder =
+    Decode.map4 TorrentConnectionStatus
+        (torrentField "Ok" Decode.bool False)
+        (torrentField "Connected" Decode.bool False)
+        (Decode.maybe (Decode.field "Error" Decode.string))
+        (Decode.maybe (Decode.field "Version" Decode.string))
+
+
+fetchTorrentStatus : Maybe String -> (Result Http.Error TorrentConnectionStatus -> msg) -> Cmd msg
+fetchTorrentStatus token toMsg =
+    Http.request
+        { method = "GET"
+        , headers = authHeader token
+        , url = baseUrl ++ "/Torrents/Status"
+        , body = Http.emptyBody
+        , expect = Http.expectJson toMsg torrentConnectionStatusDecoder
+        , timeout = Just 10000
+        , tracker = Nothing
+        }
+
+
+{-| Response handler for torrent mutations: 2xx -> Ok, otherwise carry the
+server's error message (keeping 401 as BadStatus so unauthorized redirects
+to login keep working). -}
+torrentUnitResultOf : Http.Response String -> Result Http.Error ()
+torrentUnitResultOf resp =
+    case resp of
+        Http.BadUrl_ u ->
+            Err (Http.BadUrl u)
+
+        Http.Timeout_ ->
+            Err Http.Timeout
+
+        Http.NetworkError_ ->
+            Err Http.NetworkError
+
+        Http.BadStatus_ md body ->
+            if md.statusCode == 401 then
+                Err (Http.BadStatus 401)
+
+            else
+                case decodeServerError body of
+                    Just msg ->
+                        Err (Http.BadBody msg)
+
+                    Nothing ->
+                        Err (Http.BadStatus md.statusCode)
+
+        Http.GoodStatus_ _ _ ->
+            Ok ()
+
+
+torrentExpectOk : (Result Http.Error () -> msg) -> Http.Expect msg
+torrentExpectOk toMsg =
+    Http.expectStringResponse toMsg torrentUnitResultOf
+
+
+{-| Response handler for adding a torrent: reads {"Id": hash} when present
+(empty string otherwise). -}
+torrentIdResultOf : Http.Response String -> Result Http.Error String
+torrentIdResultOf resp =
+    case resp of
+        Http.BadUrl_ u ->
+            Err (Http.BadUrl u)
+
+        Http.Timeout_ ->
+            Err Http.Timeout
+
+        Http.NetworkError_ ->
+            Err Http.NetworkError
+
+        Http.BadStatus_ md body ->
+            if md.statusCode == 401 then
+                Err (Http.BadStatus 401)
+
+            else
+                case decodeServerError body of
+                    Just msg ->
+                        Err (Http.BadBody msg)
+
+                    Nothing ->
+                        Err (Http.BadStatus md.statusCode)
+
+        Http.GoodStatus_ _ body ->
+            if String.isEmpty (String.trim body) then
+                Ok ""
+
+            else
+                case Decode.decodeString (Decode.maybe (Decode.field "Id" Decode.string)) body of
+                    Ok mId ->
+                        Ok (Maybe.withDefault "" mId)
+
+                    Err _ ->
+                        Ok ""
+
+
+torrentExpectId : (Result Http.Error String -> msg) -> Http.Expect msg
+torrentExpectId toMsg =
+    Http.expectStringResponse toMsg torrentIdResultOf
+
+
+{-| POST /Torrents/Magnet with body {"Magnet": ..., "DownloadDir": ...}. -}
+addTorrentMagnet : Maybe String -> String -> String -> (Result Http.Error String -> msg) -> Cmd msg
+addTorrentMagnet token magnet downloadDir toMsg =
+    Http.request
+        { method = "POST"
+        , headers = authHeader token
+        , url = baseUrl ++ "/Torrents/Magnet"
+        , body =
+            Http.jsonBody
+                (Encode.object
+                    [ ( "Magnet", Encode.string magnet )
+                    , ( "DownloadDir", Encode.string downloadDir )
+                    ]
+                )
+        , expect = torrentExpectId toMsg
+        , timeout = Just 30000
+        , tracker = Nothing
+        }
+
+
+{-| POST /Torrents/Url with body {"Url": ..., "DownloadDir": ...}. -}
+addTorrentUrl : Maybe String -> String -> String -> (Result Http.Error String -> msg) -> Cmd msg
+addTorrentUrl token url downloadDir toMsg =
+    Http.request
+        { method = "POST"
+        , headers = authHeader token
+        , url = baseUrl ++ "/Torrents/Url"
+        , body =
+            Http.jsonBody
+                (Encode.object
+                    [ ( "Url", Encode.string url )
+                    , ( "DownloadDir", Encode.string downloadDir )
+                    ]
+                )
+        , expect = torrentExpectId toMsg
+        , timeout = Just 30000
+        , tracker = Nothing
+        }
+
+
+torrentAction : Maybe String -> String -> String -> (Result Http.Error () -> msg) -> Cmd msg
+torrentAction token id suffix toMsg =
+    Http.request
+        { method = "POST"
+        , headers = authHeader token
+        , url = baseUrl ++ "/Torrents/" ++ Url.percentEncode id ++ "/" ++ suffix
+        , body = Http.emptyBody
+        , expect = torrentExpectOk toMsg
+        , timeout = Just 15000
+        , tracker = Nothing
+        }
+
+
+pauseTorrent : Maybe String -> String -> (Result Http.Error () -> msg) -> Cmd msg
+pauseTorrent token id toMsg =
+    torrentAction token id "Pause" toMsg
+
+
+resumeTorrent : Maybe String -> String -> (Result Http.Error () -> msg) -> Cmd msg
+resumeTorrent token id toMsg =
+    torrentAction token id "Resume" toMsg
+
+
+reannounceTorrent : Maybe String -> String -> (Result Http.Error () -> msg) -> Cmd msg
+reannounceTorrent token id toMsg =
+    torrentAction token id "Reannounce" toMsg
+
+
+{-| DELETE /Torrents/:id?deleteData=true|false. -}
+removeTorrent : Maybe String -> String -> Bool -> (Result Http.Error () -> msg) -> Cmd msg
+removeTorrent token id deleteData toMsg =
+    Http.request
+        { method = "DELETE"
+        , headers = authHeader token
+        , url =
+            baseUrl
+                ++ "/Torrents/"
+                ++ Url.percentEncode id
+                ++ "?deleteData="
+                ++ (if deleteData then
+                        "true"
+
+                    else
+                        "false"
+                   )
+        , body = Http.emptyBody
+        , expect = torrentExpectOk toMsg
+        , timeout = Just 30000
         , tracker = Nothing
         }

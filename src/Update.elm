@@ -31,6 +31,14 @@ update msg model =
 
                   else
                     Cmd.none
+                , if screen == Torrents then
+                    Cmd.batch
+                        [ Api.fetchTorrents model.token GotTorrents
+                        , Api.fetchTorrentStatus model.token GotTorrentStatus
+                        ]
+
+                  else
+                    Cmd.none
                 ]
             )
 
@@ -852,12 +860,43 @@ update msg model =
 
                     else
                         ( acc0, Cmd.none )
+
+                -- Phase 6: poll torrents + connection status every ~5s while on
+                -- the Torrents page (pause while a mutation is in flight).
+                onTorrents =
+                    model.screen == Torrents
+
+                torrentAcc0 =
+                    if onTorrents then
+                        model.torrentPollAcc + delta
+
+                    else
+                        0
+
+                ( torrentAcc1, torrentPollCmd ) =
+                    if
+                        onTorrents
+                            && torrentAcc0 >= 5000
+                            && model.torrentActionId
+                            == Nothing
+                            && not model.torrentAdding
+                    then
+                        ( 0
+                        , Cmd.batch
+                            [ Api.fetchTorrents model.token GotTorrents
+                            , Api.fetchTorrentStatus model.token GotTorrentStatus
+                            ]
+                        )
+
+                    else
+                        ( torrentAcc0, Cmd.none )
             in
             ( { model
                 | time = model.time + delta * 0.001
                 , idleTime = newIdleTime
                 , controlsVisible = newControlsVisible
                 , reqPollAcc = acc1
+                , torrentPollAcc = torrentAcc1
                 , reqLiveSearchAcc = liveAcc1
                 , reqSearching =
                     if fireLiveSearch then
@@ -872,7 +911,7 @@ update msg model =
                     else
                         model.reqSearchPending
               }
-            , Cmd.batch [ pollCmd, liveSearchCmd ]
+            , Cmd.batch [ pollCmd, liveSearchCmd, torrentPollCmd ]
             )
 
         GotViewport vp ->
@@ -1004,6 +1043,14 @@ update msg model =
                 , reqSearching = False
                 , reqCreating = False
                 , reqIndexerErrors = []
+                , torrents = []
+                , torrentsError = Nothing
+                , torrentStatus = Nothing
+                , torrentMagnet = ""
+                , torrentNotice = Nothing
+                , torrentAdding = False
+                , torrentActionId = Nothing
+                , torrentPollAcc = 0
               }
             , Cmd.batch
                 -- m93: revoke the session server-side (HttpOnly cookie cannot
@@ -1095,6 +1142,121 @@ update msg model =
         NoOp ->
             ( model, Cmd.none )
 
+        -- Phase 6: torrent management --------------------------------------
+        GotTorrents result ->
+            case result of
+                Ok page ->
+                    ( { model
+                        | torrents = page.torrents
+                        , torrentsError = page.downloaderError
+                        , needsAuth = False
+                      }
+                    , Cmd.none
+                    )
+
+                Err err ->
+                    if isUnauthorized err then
+                        ( { model | needsAuth = True }, Cmd.none )
+
+                    else
+                        ( { model | torrentsError = Just (torrentErrorText "FETCH FAILED" err) }, Cmd.none )
+
+        GotTorrentStatus result ->
+            case result of
+                Ok status ->
+                    ( { model | torrentStatus = Just status, needsAuth = False }, Cmd.none )
+
+                Err err ->
+                    if isUnauthorized err then
+                        ( { model | needsAuth = True }, Cmd.none )
+
+                    else
+                        ( { model
+                            | torrentStatus =
+                                Just
+                                    { ok = False
+                                    , connected = False
+                                    , error = Just (torrentErrorText "STATUS FAILED" err)
+                                    , version = Nothing
+                                    }
+                          }
+                        , Cmd.none
+                        )
+
+        SetTorrentMagnet magnet ->
+            ( { model | torrentMagnet = magnet }, Cmd.none )
+
+        AddTorrentMagnet ->
+            let
+                magnet =
+                    String.trim model.torrentMagnet
+            in
+            if model.torrentAdding then
+                ( model, Cmd.none )
+
+            else if String.isEmpty magnet then
+                ( { model | torrentNotice = Just "PASTE A MAGNET LINK FIRST" }, Cmd.none )
+
+            else
+                ( { model | torrentAdding = True, torrentNotice = Nothing, torrentsError = Nothing }
+                , Api.addTorrentMagnet model.token magnet "" GotAddTorrent
+                )
+
+        GotAddTorrent result ->
+            case result of
+                Ok _ ->
+                    ( { model | torrentAdding = False, torrentMagnet = "", torrentNotice = Just "TORRENT ADDED" }
+                    , torrentRefresh model.token
+                    )
+
+                Err err ->
+                    if isUnauthorized err then
+                        ( { model | torrentAdding = False, needsAuth = True }, Cmd.none )
+
+                    else
+                        ( { model | torrentAdding = False, torrentNotice = Just (torrentErrorText "ADD FAILED" err) }
+                        , Cmd.none
+                        )
+
+        PauseTorrent id ->
+            startTorrentAction model id "PAUSED" (Api.pauseTorrent model.token id)
+
+        ResumeTorrent id ->
+            startTorrentAction model id "RESUMED" (Api.resumeTorrent model.token id)
+
+        ReannounceTorrent id ->
+            startTorrentAction model id "REANNOUNCED" (Api.reannounceTorrent model.token id)
+
+        RemoveTorrent id deleteData ->
+            startTorrentAction model
+                id
+                (if deleteData then
+                    "REMOVED WITH DATA"
+
+                 else
+                    "REMOVED"
+                )
+                (Api.removeTorrent model.token id deleteData)
+
+        GotTorrentAction _ label result ->
+            case result of
+                Ok () ->
+                    ( { model | torrentActionId = Nothing, torrentNotice = Just label }
+                    , torrentRefresh model.token
+                    )
+
+                Err err ->
+                    if isUnauthorized err then
+                        ( { model | torrentActionId = Nothing, needsAuth = True }, Cmd.none )
+
+                    else
+                        ( { model | torrentActionId = Nothing, torrentNotice = Just (torrentErrorText ("ACTION FAILED: " ++ label) err) }
+                        , torrentRefresh model.token
+                        )
+
+        ClearTorrentNotice ->
+            ( { model | torrentNotice = Nothing }, Cmd.none )
+
 
 {-| Milliseconds of no mouse activity, while playing, before the player
 controls fade out.
@@ -1164,6 +1326,47 @@ isUnauthorized err =
 
         _ ->
             False
+
+
+{-| Phase 6: start one torrent mutation if none is in flight. -}
+startTorrentAction : Model -> String -> String -> ((Result Http.Error () -> Msg) -> Cmd Msg) -> ( Model, Cmd Msg )
+startTorrentAction model id label action =
+    if model.torrentActionId /= Nothing then
+        ( model, Cmd.none )
+
+    else
+        ( { model | torrentActionId = Just id, torrentNotice = Nothing }
+        , action (GotTorrentAction id label)
+        )
+
+
+{-| Phase 6: re-fetch the torrent list and connection status. -}
+torrentRefresh : Maybe String -> Cmd Msg
+torrentRefresh token =
+    Cmd.batch
+        [ Api.fetchTorrents token GotTorrents
+        , Api.fetchTorrentStatus token GotTorrentStatus
+        ]
+
+
+{-| Phase 6: human-readable error for a failed torrent API call. -}
+torrentErrorText : String -> Http.Error -> String
+torrentErrorText prefix err =
+    case err of
+        Http.BadStatus 401 ->
+            prefix ++ ": UNAUTHORIZED"
+
+        Http.BadStatus 403 ->
+            prefix ++ ": ADMIN ONLY"
+
+        Http.BadStatus 404 ->
+            prefix ++ ": TORRENT NOT FOUND"
+
+        Http.BadBody msg ->
+            prefix ++ ": " ++ String.toUpper (String.trim msg)
+
+        _ ->
+            requestErrorNotice prefix err
 
 
 {-| Re-fetch every data feed with the given token. -}

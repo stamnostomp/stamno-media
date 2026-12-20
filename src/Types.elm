@@ -5,6 +5,9 @@ module Types exposing
     , NowPlaying(..)
     , Screen(..)
     , Tab(..)
+    , TorrentConnectionStatus
+    , TorrentInfo
+    , TorrentState
     , VideoState
     , findLibraryItem
     , nextEpisodeItem
@@ -19,6 +22,20 @@ import Http
 import Task
 
 
+{-| Torrent list entry and connection status decoders live in Api; these
+aliases keep the types reachable through Types for the page/update layer. -}
+type alias TorrentInfo =
+    Api.TorrentInfo
+
+
+type alias TorrentState =
+    String
+
+
+type alias TorrentConnectionStatus =
+    Api.TorrentConnectionStatus
+
+
 type Screen
     = Home
     | Movies
@@ -28,6 +45,7 @@ type Screen
     | RealDetail
     | Player
     | Requests
+    | Torrents
     | SeriesView String
 
 
@@ -99,6 +117,15 @@ type alias Model =
     -- last keystroke; reqSearchPending identifies the request in flight.
     , reqLiveSearchAcc : Maybe Float
     , reqSearchPending : Maybe String
+    -- Phase 6 torrent management page
+    , torrents : List TorrentInfo
+    , torrentsError : Maybe String
+    , torrentStatus : Maybe TorrentConnectionStatus
+    , torrentMagnet : String
+    , torrentNotice : Maybe String
+    , torrentAdding : Bool
+    , torrentActionId : Maybe String
+    , torrentPollAcc : Float
     , popularMovies : List Api.DiscoverItem
     , popularShows : List Api.DiscoverItem
     , searchMovies : List Api.DiscoverItem
@@ -173,6 +200,14 @@ init _ =
       , reqPollAcc = 0
       , reqLiveSearchAcc = Nothing
       , reqSearchPending = Nothing
+      , torrents = []
+      , torrentsError = Nothing
+      , torrentStatus = Nothing
+      , torrentMagnet = ""
+      , torrentNotice = Nothing
+      , torrentAdding = False
+      , torrentActionId = Nothing
+      , torrentPollAcc = 0
       , popularMovies = []
       , popularShows = []
       , searchMovies = []
@@ -309,6 +344,18 @@ type Msg
     | LogoutDone
     | GotUnauthorized
     | NoOp
+    -- Phase 6 torrent management UI
+    | GotTorrents (Result Http.Error Api.TorrentsPage)
+    | GotTorrentStatus (Result Http.Error Api.TorrentConnectionStatus)
+    | SetTorrentMagnet String
+    | AddTorrentMagnet
+    | GotAddTorrent (Result Http.Error String)
+    | PauseTorrent String
+    | ResumeTorrent String
+    | ReannounceTorrent String
+    | RemoveTorrent String Bool
+    | GotTorrentAction String String (Result Http.Error ())
+    | ClearTorrentNotice
 
 
 {-| The library Episode item matching series (case-insensitive) + S/E --

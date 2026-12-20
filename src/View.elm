@@ -16,6 +16,7 @@ import Pages.RealDetail
 import Pages.Requests
 import Pages.Series
 import Pages.Shows
+import Pages.Torrents
 import Shaders.Background
 import Shaders.Mesh
 import Types exposing (Model, Msg(..), Screen(..))
@@ -158,6 +159,9 @@ viewScreen model =
         Requests ->
             Pages.Requests.view model
 
+        Torrents ->
+            Pages.Torrents.view model
+
         SeriesView _ ->
             Pages.Series.view model
 
@@ -196,6 +200,7 @@ viewHeader model =
                     , ( "Movies", Movies )
                     , ( "Shows", Shows )
                     , ( "Requests", Requests )
+                    , ( "Torrents", Torrents )
                     ]
                 )
             ]
