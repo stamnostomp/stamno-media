@@ -791,9 +791,12 @@ transcodingSrc : Maybe String -> String -> String -> String
 transcodingSrc token base path =
     let
         separator = if String.contains "?" path then "&" else "?"
-        tokParam = case token of
-            Just t | not (String.isEmpty t) -> separator ++ "api_key=" ++ Url.percentEncode t
-            _ -> ""
+        tokParam =
+            case token of
+                Just t ->
+                    if String.isEmpty t then ""
+                    else separator ++ "api_key=" ++ Url.percentEncode t
+                Nothing -> ""
     in
     base ++ path ++ tokParam
 
@@ -821,8 +824,10 @@ that cannot carry Authorization headers. Returns "" when no token. -}
 tokenQuery : Maybe String -> String
 tokenQuery mTok =
     case mTok of
-        Just t | not (String.isEmpty t) -> "?api_key=" ++ Url.percentEncode t
-        _ -> ""
+        Just t ->
+            if String.isEmpty t then ""
+            else "?api_key=" ++ Url.percentEncode t
+        Nothing -> ""
 
 
 {-| One media request from GET /Requests (m20a/m20b backend, PascalCase).
