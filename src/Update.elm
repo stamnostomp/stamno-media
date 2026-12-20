@@ -702,12 +702,7 @@ update msg model =
         CreateRelease rel ->
             let
                 payload =
-                    { title =
-                        if String.isEmpty model.reqQuery then
-                            rel.title
-
-                        else
-                            model.reqQuery
+                    { title = rel.title
                     , year = model.reqYear
                     , tmdbId = model.reqTmdbId
                     , season = model.reqSeason
