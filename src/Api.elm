@@ -533,7 +533,8 @@ fetchNew token toMsg =
 
 {-| m34/m89: artwork URL for an item: /Items/:id/Images/<kind>. The session
 cookie (fms_session, set at login) authenticates <img> requests - the token
-no longer goes into the URL (it leaked into history/logs via api_key=). -}
+no longer goes into the URL (it leaked into history/logs via api_key=).
+Images rely on the session cookie for auth (m89). -}
 imageUrl : Maybe String -> String -> String -> String
 imageUrl token id kind =
     baseUrl
@@ -541,7 +542,6 @@ imageUrl token id kind =
         ++ id
         ++ "/Images/"
         ++ kind
-        ++ tokenQuery token
 
 
 {-| m34: the TMDB metadata object stored server-side
@@ -759,13 +759,11 @@ fetchSubtitles token itemId toMsg =
         }
 
 
-{-| m70/m89: VTT URL for one subtitle source. m109: token appended as
-query param since <track> elements cannot carry auth headers. -}
+{-| m70/m89: VTT URL for one subtitle source (auth via the session cookie). -}
 subtitleUrl : Maybe String -> String -> Int -> String
 subtitleUrl token itemId index =
     baseUrl
         ++ "/stream/" ++ itemId ++ "/subtitle/" ++ String.fromInt index
-        ++ tokenQuery token
 
 
 {-| m33: POST /Items/:id/PlaybackInfo (empty JSON body, auth header) so the
