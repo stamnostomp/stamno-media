@@ -541,6 +541,7 @@ imageUrl token id kind =
         ++ id
         ++ "/Images/"
         ++ kind
+        ++ tokenQuery token
 
 
 {-| m34: the TMDB metadata object stored server-side
@@ -758,11 +759,13 @@ fetchSubtitles token itemId toMsg =
         }
 
 
-{-| m70/m89: VTT URL for one subtitle source (auth via the session cookie). -}
+{-| m70/m89: VTT URL for one subtitle source. m109: token appended as
+query param since <track> elements cannot carry auth headers. -}
 subtitleUrl : Maybe String -> String -> Int -> String
 subtitleUrl token itemId index =
     baseUrl
         ++ "/stream/" ++ itemId ++ "/subtitle/" ++ String.fromInt index
+        ++ tokenQuery token
 
 
 {-| m33: POST /Items/:id/PlaybackInfo (empty JSON body, auth header) so the
@@ -781,17 +784,28 @@ fetchPlaybackInfo token itemId toMsg =
 
 
 {-| m33/m89: absolute media URL for a server-relative path (e.g. a
-TranscodingUrl); the session cookie authenticates the <video>/hls.js fetch. -}
+TranscodingUrl). m109: token appended as query param since hls.js and
+<video> cannot carry Authorization headers. Handles paths that already
+have query params (uses & instead of ?). -}
 transcodingSrc : Maybe String -> String -> String -> String
 transcodingSrc token base path =
-    base ++ path
+    let
+        separator = if String.contains "?" path then "&" else "?"
+        tokParam = case token of
+            Just t | not (String.isEmpty t) -> separator ++ "api_key=" ++ Url.percentEncode t
+            _ -> ""
+    in
+    base ++ path ++ tokParam
 
 
 {-| m32/m89: stream URL for direct play; the session cookie authenticates
-the <video src> (which cannot carry the X-Emby-Token header). -}
+the <video src> (which cannot carry the X-Emby-Token header), so the
+token is appended as ?api_key= (m109 — the parameter was previously
+accepted but ignored, breaking playback when the session cookie was
+absent or SameSite-blocked). -}
 streamUrl : Maybe String -> String -> String
 streamUrl token id =
-    baseUrl ++ "/stream/" ++ id
+    baseUrl ++ "/stream/" ++ id ++ tokenQuery token
 
 
 {-| m106: stream URL with version query parameter for multi-version items.
@@ -799,7 +813,16 @@ streamUrl token id =
 -}
 streamUrlVersion : Maybe String -> String -> Int -> String
 streamUrlVersion token id n =
-    streamUrl token id ++ (if n == 0 then "" else "?version=" ++ String.fromInt n)
+    streamUrl token id ++ (if n == 0 then "" else "&version=" ++ String.fromInt n)
+
+
+{-| m109: append the auth token as a query param for <video>/<img> tags
+that cannot carry Authorization headers. Returns "" when no token. -}
+tokenQuery : Maybe String -> String
+tokenQuery mTok =
+    case mTok of
+        Just t | not (String.isEmpty t) -> "?api_key=" ++ Url.percentEncode t
+        _ -> ""
 
 
 {-| One media request from GET /Requests (m20a/m20b backend, PascalCase).
