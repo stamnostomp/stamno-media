@@ -91,7 +91,9 @@ type alias Model =
     , reqKind : Maybe String
     , releases : List Api.Release
     , reqNotice : Maybe String
-    , reqLoading : Bool
+    , reqSearching : Bool
+    , reqCreating : Bool
+    , reqIndexerErrors : List ( String, String )
     , reqPollAcc : Float
     -- Discover search-as-typing: Nothing = no timer, Just acc = ms since the
     -- last keystroke; reqSearchPending identifies the request in flight.
@@ -165,7 +167,9 @@ init _ =
       , reqKind = Nothing
       , releases = []
       , reqNotice = Nothing
-      , reqLoading = False
+      , reqSearching = False
+      , reqCreating = False
+      , reqIndexerErrors = []
       , reqPollAcc = 0
       , reqLiveSearchAcc = Nothing
       , reqSearchPending = Nothing
@@ -263,12 +267,12 @@ type Msg
     | GotTrackers (Result Http.Error (List Api.Tracker))
     | SetReqQuery String
     | SearchReleases
-    | GotReleases (Result Http.Error (List Api.Release))
+    | GotReleases String (Result Http.Error Api.SearchResults)
     | CreateRelease Api.Release
     | GotCreateRequest Int (Result Http.Error Api.RequestEntry)
     | ClearReqNotice
     | GotDiscoverPopular (Result Http.Error ( List Api.DiscoverItem, List Api.DiscoverItem ))
-    | GotDiscoverSearch (Result Http.Error ( List Api.DiscoverItem, List Api.DiscoverItem ))
+    | GotDiscoverSearch String (Result Http.Error ( List Api.DiscoverItem, List Api.DiscoverItem ))
     | PickPopular Api.DiscoverItem
     | PickShow Api.DiscoverItem
     | BackToDiscoverCards

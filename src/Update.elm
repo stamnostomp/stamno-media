@@ -218,7 +218,7 @@ update msg model =
 
                             else
                                 model.seriesSeason
-                        , reqLoading = False
+                        , reqSearching = False
                         , needsAuth = False
                       }
                     , Cmd.none
@@ -404,10 +404,10 @@ update msg model =
         SetTab tab ->
             case tab of
                 Mine ->
-                    ( { model | requestsTab = tab, reqLiveSearchAcc = Nothing, reqSearchPending = Nothing }, Api.fetchRequests model.token GotRequests )
+                    ( { model | requestsTab = tab, reqLiveSearchAcc = Nothing, reqSearchPending = Nothing, reqSearching = False, reqCreating = False, reqIndexerErrors = [] }, Api.fetchRequests model.token GotRequests )
 
                 Discover ->
-                    ( { model | requestsTab = tab, reqLiveSearchAcc = Nothing, reqSearchPending = Nothing }
+                    ( { model | requestsTab = tab, reqLiveSearchAcc = Nothing, reqSearchPending = Nothing, reqSearching = False, reqCreating = False, reqIndexerErrors = [] }
                     , if List.isEmpty model.trackers then
                         Api.fetchTrackers model.token GotTrackers
 
@@ -425,7 +425,8 @@ update msg model =
                         ( { model | needsAuth = True }, Cmd.none )
 
                     else
-                        ( model, Cmd.none )
+                        -- m107: surface fetch errors instead of failing silently
+                        ( { model | reqNotice = Just (requestErrorNotice "FETCH FAILED" err) }, Cmd.none )
 
         GotTrackers result ->
             case result of
@@ -454,7 +455,9 @@ update msg model =
                     else
                         Just 0
                 , reqSearchPending = Nothing
-                , reqLoading = False
+                , reqSearching = False
+                , reqCreating = False
+                , reqIndexerErrors = []
                 , reqNotice = Nothing
                 , releases = []
                 , discoverShow = Nothing
@@ -477,9 +480,10 @@ update msg model =
             -- m97: an explicit Search (button/Enter) runs immediately and
             -- cancels the pending debounce so no duplicate request is sent.
             ( { model
-                | reqLoading = True
+                | reqSearching = True
                 , reqNotice = Nothing
                 , releases = []
+                , reqIndexerErrors = []
                 , reqTmdbId = Nothing
                 , reqYear = Nothing
                 , reqSeason = Nothing
@@ -488,7 +492,7 @@ update msg model =
                 , reqLiveSearchAcc = Nothing
                 , reqSearchPending = Just model.reqQuery
               }
-            , Api.fetchDiscoverSearch model.token model.reqQuery GotDiscoverSearch
+            , Api.fetchDiscoverSearch model.token model.reqQuery (GotDiscoverSearch model.reqQuery)
             )
 
         PickPopular item ->
@@ -506,8 +510,9 @@ update msg model =
                         , reqSeason = Nothing
                         , reqEpisode = Nothing
                         , reqKind = Just "movie"
-                        , reqLoading = True
+                        , reqSearching = True
                         , reqNotice = Nothing
+                        , reqIndexerErrors = []
                         , searchMovies = []
                         , searchShows = []
                         , reqLiveSearchAcc = Nothing
@@ -532,8 +537,9 @@ update msg model =
                 , releases = []
                 , searchMovies = []
                 , searchShows = []
-                , reqLoading = True
+                , reqSearching = True
                 , reqNotice = Nothing
+                , reqIndexerErrors = []
                 , reqLiveSearchAcc = Nothing
                 , reqSearchPending = Nothing
               }
@@ -551,6 +557,7 @@ update msg model =
                 , seriesDetail = Nothing
                 , seriesSeason = Nothing
                 , releases = []
+                , reqIndexerErrors = []
                 , searchMovies = []
                 , searchShows = []
                 , reqLiveSearchAcc = Nothing
@@ -560,7 +567,7 @@ update msg model =
             )
 
         BackToDiscoverEpisodes ->
-            ( { model | releases = [] }, Cmd.none )
+            ( { model | releases = [], reqIndexerErrors = [] }, Cmd.none )
 
         DownloadEpisode seriesName season ep ->
             -- m60: search all indexers for one episode (torznab season/ep).
@@ -584,13 +591,14 @@ update msg model =
                         , reqEpisode = Just ep
                         , reqKind = Just "tv"
                         , releases = []
-                        , reqLoading = True
+                        , reqSearching = True
                         , reqNotice = Nothing
+                        , reqIndexerErrors = []
                         , reqLiveSearchAcc = Nothing
                         , reqSearchPending = Nothing
                     }
             in
-            ( model2, Api.searchIndexersTv model.token qs season (Just ep) GotReleases )
+            ( model2, Api.searchIndexersTv model.token qs season (Just ep) (GotReleases q) )
 
         DownloadSeason seriesName season ->
             -- m60: season-pack search (no ep param); m66: original title too
@@ -611,13 +619,14 @@ update msg model =
                         , reqEpisode = Nothing
                         , reqKind = Just "tv"
                         , releases = []
-                        , reqLoading = True
+                        , reqSearching = True
                         , reqNotice = Nothing
+                        , reqIndexerErrors = []
                         , reqLiveSearchAcc = Nothing
                         , reqSearchPending = Nothing
                     }
             in
-            ( model2, Api.searchIndexersTv model.token qs season Nothing GotReleases )
+            ( model2, Api.searchIndexersTv model.token qs season Nothing (GotReleases q) )
 
         GotDiscoverPopular result ->
             case result of
@@ -633,10 +642,11 @@ update msg model =
 
         -- m59: Search now fetches TMDB cards; clicking a card (PickPopular)
         -- runs the indexer search and shows the torrent list
-        GotDiscoverSearch result ->
-            -- m97: a slow response from an older query must not overwrite the
-            -- current search results.
-            if model.reqSearchPending /= Just model.reqQuery then
+        GotDiscoverSearch query result ->
+            -- m107: a slow response from an older query must not overwrite
+            -- the current search results -- compare the carried query
+            -- against the current one and discard if stale.
+            if query /= model.reqQuery then
                 ( model, Cmd.none )
 
             else
@@ -645,7 +655,7 @@ update msg model =
                         ( { model
                             | searchMovies = movies
                             , searchShows = shows
-                            , reqLoading = False
+                            , reqSearching = False
                             , reqSearchPending = Nothing
                             , needsAuth = False
                           }
@@ -654,22 +664,40 @@ update msg model =
 
                     Err err ->
                         if isUnauthorized err then
-                            ( { model | needsAuth = True, reqSearchPending = Nothing }, Cmd.none )
+                            ( { model | needsAuth = True, reqSearchPending = Nothing, reqSearching = False }, Cmd.none )
 
                         else
-                            ( { model | reqLoading = False, reqSearchPending = Nothing }, Cmd.none )
+                            ( { model | reqSearching = False, reqSearchPending = Nothing }, Cmd.none )
 
-        GotReleases result ->
-            case result of
-                Ok rs ->
-                    ( { model | releases = rs, reqLoading = False }, Cmd.none )
+        GotReleases query result ->
+            -- m107: discard stale responses from an older query
+            if query /= model.reqQuery then
+                ( model, Cmd.none )
 
-                Err err ->
-                    if isUnauthorized err then
-                        ( { model | needsAuth = True }, Cmd.none )
+            else
+                case result of
+                    Ok searchResults ->
+                        ( { model
+                            | releases = searchResults.releases
+                            , reqIndexerErrors = searchResults.errors
+                            , reqSearching = False
+                          }
+                        , Cmd.none
+                        )
 
-                    else
-                        ( { model | releases = [], reqLoading = False, reqNotice = Just "SEARCH FAILED" }, Cmd.none )
+                    Err err ->
+                        if isUnauthorized err then
+                            ( { model | needsAuth = True, reqSearching = False }, Cmd.none )
+
+                        else
+                            ( { model
+                                | releases = []
+                                , reqIndexerErrors = []
+                                , reqSearching = False
+                                , reqNotice = Just (requestErrorNotice "SEARCH FAILED" err)
+                              }
+                            , Cmd.none
+                            )
 
         CreateRelease rel ->
             let
@@ -700,34 +728,51 @@ update msg model =
                     , seeders = rel.seeders
                     }
             in
-            ( { model | reqLoading = True, reqNotice = Nothing }
+            ( { model | reqCreating = True, reqNotice = Nothing }
             , Api.createRequest model.token payload GotCreateRequest
             )
 
         GotCreateRequest code result ->
             case result of
                 Ok _ ->
-                    ( { model | reqNotice = Just "REQUESTED", reqLoading = False, requestsTab = Mine }
+                    ( { model | reqNotice = Just "REQUESTED", reqCreating = False, requestsTab = Mine }
                     , Api.fetchRequests model.token GotRequests
                     )
 
                 Err err ->
                     if isUnauthorized err then
-                        ( { model | needsAuth = True }, Cmd.none )
+                        ( { model | needsAuth = True, reqCreating = False }, Cmd.none )
 
                     else
                         let
+                            -- m107: show the server's actual rejection reason
+                            -- when available (carried in Http.BadBody by
+                            -- Api.entryResultOf), not a hardcoded guess.
                             notice =
-                                if code == 409 then
-                                    "ALREADY IN PROGRESS"
+                                case err of
+                                    Http.BadStatus 409 ->
+                                        "ALREADY IN PROGRESS"
 
-                                else if code == 400 then
-                                    "REJECTED: 0-SEEDER RELEASE (pick another release)"
+                                    Http.BadBody serverMsg ->
+                                        if String.contains "seeder" (String.toLower serverMsg) then
+                                            "REJECTED: " ++ String.toUpper serverMsg
 
-                                else
-                                    "REQUEST FAILED"
+                                        else
+                                            "REQUEST REJECTED: " ++ String.toUpper serverMsg
+
+                                    Http.BadStatus _ ->
+                                        "REQUEST REJECTED"
+
+                                    Http.Timeout ->
+                                        "REQUEST TIMED OUT"
+
+                                    Http.NetworkError ->
+                                        "SERVER UNREACHABLE"
+
+                                    _ ->
+                                        "REQUEST FAILED"
                         in
-                        ( { model | reqNotice = Just notice, reqLoading = False }
+                        ( { model | reqNotice = Just notice, reqCreating = False }
                         , Api.fetchRequests model.token GotRequests
                         )
 
@@ -768,7 +813,7 @@ update msg model =
 
                 liveSearchCmd =
                     if fireLiveSearch then
-                        Api.fetchDiscoverSearch model.token model.reqQuery GotDiscoverSearch
+                        Api.fetchDiscoverSearch model.token model.reqQuery (GotDiscoverSearch model.reqQuery)
 
                     else
                         Cmd.none
@@ -807,7 +852,7 @@ update msg model =
                         0
 
                 ( acc1, pollCmd ) =
-                    if onRequests && acc0 >= 5000 && not model.reqLoading then
+                    if onRequests && acc0 >= 5000 && not model.reqSearching && not model.reqCreating then
                         ( 0, Api.fetchRequests model.token GotRequests )
 
                     else
@@ -819,12 +864,12 @@ update msg model =
                 , controlsVisible = newControlsVisible
                 , reqPollAcc = acc1
                 , reqLiveSearchAcc = liveAcc1
-                , reqLoading =
+                , reqSearching =
                     if fireLiveSearch then
                         True
 
                     else
-                        model.reqLoading
+                        model.reqSearching
                 , reqSearchPending =
                     if fireLiveSearch then
                         Just model.reqQuery
@@ -961,7 +1006,9 @@ update msg model =
                 , releases = []
                 , activeTracker = Nothing
                 , reqNotice = Nothing
-                , reqLoading = False
+                , reqSearching = False
+                , reqCreating = False
+                , reqIndexerErrors = []
               }
             , Cmd.batch
                 -- m93: revoke the session server-side (HttpOnly cookie cannot
@@ -1153,7 +1200,7 @@ list of queries (English name + original title) sent as repeated q
 params; the server merges the results. -}
 searchIndexersCmd : Model -> List String -> Cmd Msg
 searchIndexersCmd model queries =
-    Api.searchIndexers model.token Nothing queries GotReleases
+    Api.searchIndexers model.token Nothing queries (GotReleases model.reqQuery)
 
 
 {-| m66: the indexer queries for a title: the display (usually English)
@@ -1208,6 +1255,27 @@ httpErrorToString err =
 
         Http.BadBody body ->
             "unexpected response: " ++ body
+
+
+{-| m107: user-facing notice for a failed request-related fetch, distinguishing
+network errors (server unreachable), timeouts, and HTTP error statuses. -}
+requestErrorNotice : String -> Http.Error -> String
+requestErrorNotice prefix err =
+    case err of
+        Http.NetworkError ->
+            "SERVER UNREACHABLE"
+
+        Http.Timeout ->
+            "REQUEST TIMED OUT"
+
+        Http.BadStatus code ->
+            prefix ++ ": SERVER ERROR " ++ String.fromInt code
+
+        Http.BadBody _ ->
+            prefix ++ ": BAD RESPONSE"
+
+        Http.BadUrl _ ->
+            prefix ++ ": BAD URL"
 
 
 

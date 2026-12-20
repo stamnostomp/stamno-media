@@ -9,6 +9,7 @@ module Api exposing
     , PlaybackInfo
     , Release
     , RequestEntry
+    , SearchResults
     , SeriesDetail
     , SeriesEpisode
     , SeriesHit
@@ -66,6 +67,7 @@ module Api exposing
 through Elm, so there's no Elm-side function for it. -}
 
 import Char
+import Dict
 import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
@@ -804,36 +806,40 @@ type alias RequestEntry =
     , torrentState : Maybe String
     , season : Maybe Int
     , episode : Maybe Int
+    , error : Maybe String  -- server-provided failure reason (Error field, m107)
     }
 
 
 requestEntryDecoder : Decoder RequestEntry
 requestEntryDecoder =
     -- (map2/map8 only: the pinned elm/json has no map9/required/optional)
-    Decode.map2 (\r d -> { r | downloadDir = d })
-        (Decode.map2 (\r p -> { r | progress = p })
-            (Decode.map2 (\r ts -> { r | torrentState = ts })
-                (Decode.map2 (\r e -> { r | episode = e })
-                    (Decode.map2 (\r sn -> { r | season = sn })
-                        (Decode.map8 (\i t y m s sz sr c -> RequestEntry i t y m s sz sr c Nothing Nothing Nothing Nothing Nothing)
-                            (Decode.field "Id" Decode.string)
-                            (Decode.field "Title" Decode.string)
-                            (Decode.maybe (Decode.field "Year" Decode.int))
-                            (Decode.field "MediaType" Decode.string)
-                            (Decode.field "Status" Decode.string)
-                            (Decode.maybe (Decode.field "SizeBytes" Decode.int))
-                            (Decode.maybe (Decode.field "SourceRelease" Decode.string))
-                            (Decode.field "CreatedAt" Decode.string)
+    Decode.map2 (\r e -> { r | error = e })
+        (Decode.map2 (\r d -> { r | downloadDir = d })
+            (Decode.map2 (\r p -> { r | progress = p })
+                (Decode.map2 (\r ts -> { r | torrentState = ts })
+                    (Decode.map2 (\r e -> { r | episode = e })
+                        (Decode.map2 (\r sn -> { r | season = sn })
+                            (Decode.map8 (\i t y m s sz sr c -> RequestEntry i t y m s sz sr c Nothing Nothing Nothing Nothing Nothing Nothing)
+                                (Decode.field "Id" Decode.string)
+                                (Decode.field "Title" Decode.string)
+                                (Decode.maybe (Decode.field "Year" Decode.int))
+                                (Decode.field "MediaType" Decode.string)
+                                (Decode.field "Status" Decode.string)
+                                (Decode.maybe (Decode.field "SizeBytes" Decode.int))
+                                (Decode.maybe (Decode.field "SourceRelease" Decode.string))
+                                (Decode.field "CreatedAt" Decode.string)
+                            )
+                            (Decode.maybe (Decode.field "Season" Decode.int))
                         )
-                        (Decode.maybe (Decode.field "Season" Decode.int))
+                        (Decode.maybe (Decode.field "Episode" Decode.int))
                     )
-                    (Decode.maybe (Decode.field "Episode" Decode.int))
+                    (Decode.maybe (Decode.field "TorrentState" Decode.string))
                 )
-                (Decode.maybe (Decode.field "TorrentState" Decode.string))
+                (Decode.maybe (Decode.field "Progress" Decode.float))
             )
-            (Decode.maybe (Decode.field "Progress" Decode.float))
+            (Decode.maybe (Decode.field "DownloadDir" Decode.string))
         )
-        (Decode.maybe (Decode.field "DownloadDir" Decode.string))
+        (Decode.maybe (Decode.field "Error" Decode.string))
 
 
 {-| A tracker (Jackett indexer) from GET /Trackers. `ApiKey` is null for
@@ -892,12 +898,23 @@ releaseDecoder =
         )
 
 
-{-| m28: the /Indexers/Search response is an ENVELOPE
-`{"Results": [...], "Errors": {...}}`, not a bare array; the Errors object
-is ignored here. -}
-searchResultsDecoder : Decoder (List Release)
+{-| m28/m107: the /Indexers/Search response is an ENVELOPE
+`{"Results": [...], "Errors": {...}}`, not a bare array. The Errors object
+maps indexer name -> error message for indexers that failed; surfaced in
+the UI as a warning banner. -}
+type alias SearchResults =
+    { releases : List Release
+    , errors : List ( String, String )
+    }
+
+
+searchResultsDecoder : Decoder SearchResults
 searchResultsDecoder =
-    Decode.field "Results" (Decode.list releaseDecoder)
+    Decode.map2 SearchResults
+        (Decode.field "Results" (Decode.list releaseDecoder))
+        (Decode.maybe (Decode.field "Errors" (Decode.dict Decode.string))
+            |> Decode.map (Maybe.map Dict.toList >> Maybe.withDefault [])
+        )
 
 
 {-| Body of POST /Requests: Title is required, everything else optional. -}
@@ -984,7 +1001,7 @@ fetchRequests token toMsg =
         , url = baseUrl ++ "/Requests"
         , body = Http.emptyBody
         , expect = Http.expectJson toMsg requestsPageDecoder
-        , timeout = Nothing
+        , timeout = Just 15000
         , tracker = Nothing
         }
 
@@ -999,7 +1016,7 @@ fetchTrackers token toMsg =
         , url = baseUrl ++ "/Trackers"
         , body = Http.emptyBody
         , expect = Http.expectJson toMsg (Decode.list trackerDecoder)
-        , timeout = Nothing
+        , timeout = Just 15000
         , tracker = Nothing
         }
 
@@ -1013,14 +1030,17 @@ searchReleases token trackerId query toMsg =
         , url = baseUrl ++ "/Trackers/" ++ trackerId ++ "/Search?q=" ++ Url.percentEncode query ++ "&type=movie"
         , body = Http.emptyBody
         , expect = Http.expectJson toMsg (Decode.list releaseDecoder)
-        , timeout = Nothing
+        , timeout = Just 15000
         , tracker = Nothing
         }
 
 
 {-| POST /Requests. The msg carries the HTTP status code alongside the
 result so the caller can distinguish 409 (duplicate) from other errors:
-`toMsg code result`. -}
+`toMsg code result`. m107: for non-401/409 error statuses the server's
+error message is extracted from the response body and carried in
+`Http.BadBody` so the UI can show the actual rejection reason instead of
+a generic message. -}
 createRequest : Maybe String -> CreateRequestPayload -> (Int -> Result Http.Error RequestEntry -> msg) -> Cmd msg
 createRequest token payload toMsg =
     Http.request
@@ -1039,7 +1059,7 @@ createRequest token payload toMsg =
                             toMsg (errorCodeOf err) (Err err)
                 )
                 entryResultOf
-        , timeout = Nothing
+        , timeout = Just 15000
         , tracker = Nothing
         }
 
@@ -1052,6 +1072,50 @@ errorCodeOf err =
 
         _ ->
             0
+
+
+{-| m107: extract a human-readable error message from a server error
+response body. Tries common JSON error shapes (Error/Message/error/
+message fields), then falls back to the raw body text (if short enough).
+-}
+decodeServerError : String -> Maybe String
+decodeServerError body =
+    let
+        tryField field =
+            Decode.decodeString (Decode.field field Decode.string) body
+                |> Result.toMaybe
+
+        trimmed =
+            String.trim body
+
+        fallback =
+            if String.isEmpty trimmed || String.length trimmed > 200 then
+                Nothing
+
+            else
+                Just trimmed
+    in
+    case tryField "Error" of
+        Just msg ->
+            Just msg
+
+        Nothing ->
+            case tryField "Message" of
+                Just msg ->
+                    Just msg
+
+                Nothing ->
+                    case tryField "error" of
+                        Just msg ->
+                            Just msg
+
+                        Nothing ->
+                            case tryField "message" of
+                                Just msg ->
+                                    Just msg
+
+                                Nothing ->
+                                    fallback
 
 
 entryResultOf : Http.Response String -> Result Http.Error ( Int, RequestEntry )
@@ -1075,8 +1139,19 @@ entryResultOf resp =
                     Err e ->
                         Err e
 
-            else
+            else if md.statusCode == 401 || md.statusCode == 409 then
+                -- keep these as BadStatus so isUnauthorized / duplicate
+                -- detection in the caller keeps working
                 Err (Http.BadStatus md.statusCode)
+
+            else
+                -- m107: surface the server's actual error message
+                case decodeServerError body of
+                    Just msg ->
+                        Err (Http.BadBody msg)
+
+                    Nothing ->
+                        Err (Http.BadStatus md.statusCode)
 
         Http.GoodStatus_ md body ->
             case decodeEntry body of
@@ -1158,7 +1233,7 @@ fetchDiscoverSection token path toMsg =
                     (Decode.field "Movies" (Decode.list discoverItemDecoder))
                     (Decode.field "Shows" (Decode.list discoverItemDecoder))
                 )
-        , timeout = Nothing
+        , timeout = Just 15000
         , tracker = Nothing
         }
 
@@ -1170,7 +1245,7 @@ m66: `queries` is a LIST -- one repeated @q=@ param per query (the
 English display title AND the TMDB original title); the server searches
 each and merges the results, so original-language releases (e.g.
 Spanish "El laberinto del fauno" for Pan's Labyrinth) show up too. -}
-searchIndexers : Maybe String -> Maybe String -> List String -> (Result Http.Error (List Release) -> msg) -> Cmd msg
+searchIndexers : Maybe String -> Maybe String -> List String -> (Result Http.Error SearchResults -> msg) -> Cmd msg
 searchIndexers token mIndexerId queries toMsg =
     searchIndexersUrl token
         (case mIndexerId of
@@ -1192,7 +1267,7 @@ qParams queries =
 {-| m60: TV search for one episode or a season pack from the Discover
 tab: @type=tv@ plus torznab @season@/@ep@ params. m66: `queries` is a
 list (English series name + original name), each sent as its own @q=. -}
-searchIndexersTv : Maybe String -> List String -> Int -> Maybe Int -> (Result Http.Error (List Release) -> msg) -> Cmd msg
+searchIndexersTv : Maybe String -> List String -> Int -> Maybe Int -> (Result Http.Error SearchResults -> msg) -> Cmd msg
 searchIndexersTv token queries season mEp toMsg =
     searchIndexersUrl token
         ("/Indexers/Search?" ++ qParams queries
@@ -1208,7 +1283,7 @@ searchIndexersTv token queries season mEp toMsg =
         toMsg
 
 
-searchIndexersUrl : Maybe String -> String -> (Result Http.Error (List Release) -> msg) -> Cmd msg
+searchIndexersUrl : Maybe String -> String -> (Result Http.Error SearchResults -> msg) -> Cmd msg
 searchIndexersUrl token url toMsg =
     Http.request
         { method = "GET"
@@ -1216,7 +1291,7 @@ searchIndexersUrl token url toMsg =
         , url = baseUrl ++ url
         , body = Http.emptyBody
         , expect = Http.expectJson toMsg searchResultsDecoder
-        , timeout = Nothing
+        , timeout = Just 15000
         , tracker = Nothing
         }
 

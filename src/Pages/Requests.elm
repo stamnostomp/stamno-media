@@ -48,6 +48,24 @@ viewNotice mNotice =
                 ]
 
 
+{-| m107: warning banner when some indexers failed during a search.
+Shows the names of the failing indexers. -}
+viewIndexerErrors : List ( String, String ) -> Html Msg
+viewIndexerErrors errors =
+    if List.isEmpty errors then
+        text ""
+
+    else
+        let
+            names =
+                errors
+                    |> List.map Tuple.first
+                    |> String.join ", "
+        in
+        div [ class "ba b--dashed b--default pa2 mb4 f7 ttu tracked-wide fg-muted" ]
+            [ text ("SOME INDEXERS FAILED: " ++ names) ]
+
+
 tab : Tab -> String -> Tab -> Html Msg
 tab current label target =
     div
@@ -116,10 +134,29 @@ viewRequestRow r =
                     )
                 ]
              ]
+                ++ failureReasonElem r
                 ++ progressElems r
             )
         , statusBadge r.status
         ]
+
+
+{-| m107: when a request Failed and the server provided an error message,
+show it below the title in muted text so the user knows why. -}
+failureReasonElem : Api.RequestEntry -> List (Html Msg)
+failureReasonElem r =
+    case r.error of
+        Just msg ->
+            if not (String.isEmpty (String.trim msg)) then
+                [ div [ class "f7 fg-muted" ]
+                    [ text ("FAILED: " ++ msg) ]
+                ]
+
+            else
+                []
+
+        Nothing ->
+            []
 
 
 {-| m37: live Deluge progress bar (server attaches Progress/TorrentState
@@ -192,38 +229,47 @@ sizeText mSize =
             ""
 
 
-{-| Monochrome status badges: distinguished by border style + text tone only. -}
+{-| Monochrome status badges, each with a distinct visual style:
+border color + border style + text tone + background + decoration.
+- Pending:    dashed gray border, dim text          (waiting)
+- Approved:   solid white border, bright text       (ready)
+- Downloading: gray border, bright text, panel bg   (active)
+- Imported:   white border, bright text, panel bg   (done)
+- Rejected:   dashed gray border, ghost text, strike (refused)
+- Failed:     white border, dim text, strike        (error) -}
 statusBadge : String -> Html Msg
 statusBadge status =
     let
-        tone =
+        ( tone, extraStyle ) =
             case status of
                 "Pending" ->
-                    "b--default b--dashed fg-muted"
+                    ( "b--default b--dashed fg-muted", [] )
 
                 "Approved" ->
-                    "b--default fg-secondary"
+                    ( "b--strong fg-primary", [] )
 
                 "Downloading" ->
-                    "b--default fg-secondary"
+                    ( "b--default fg-primary bg-panel", [] )
 
                 "Imported" ->
-                    "b--strong fg-primary"
+                    ( "b--strong fg-primary bg-panel", [] )
 
                 "Rejected" ->
-                    "b--default fg-muted"
+                    ( "b--default b--dashed fg-ghost", [ style "text-decoration" "line-through" ] )
 
                 "Failed" ->
-                    "b--default fg-muted"
+                    ( "b--strong fg-muted", [ style "text-decoration" "line-through" ] )
 
                 _ ->
-                    "b--default fg-secondary"
+                    ( "b--default fg-secondary", [] )
     in
     div
-        [ class "ba f7 tracked-wide ttu"
-        , class tone
-        , style "padding" "4px 12px"
-        ]
+        ([ class "ba f7 tracked-wide ttu"
+         , class tone
+         , style "padding" "4px 12px"
+         ]
+            ++ extraStyle
+        )
         [ text (String.toUpper status) ]
 
 
@@ -244,10 +290,11 @@ viewDiscover model =
                 , onInput SetReqQuery
                 ]
                 []
-            , button [ class "btn btn-primary", onClick SearchReleases, disabled model.reqLoading ]
+            , button [ class "btn btn-primary", onClick SearchReleases, disabled (model.reqSearching || model.reqCreating) ]
                 [ text "Search" ]
             ]
-        , if model.reqLoading then
+        , viewIndexerErrors model.reqIndexerErrors
+        , if model.reqSearching then
             div [ class "f7 fg-muted ttu tracked-wide pa3" ] [ text "SEARCHING..." ]
 
           else if not (List.isEmpty model.releases) then
@@ -318,11 +365,28 @@ releaseRow model idx rel =
                 ]
             ]
         , div
-            [ class "req-btn tc f7 tracked-wide ttu pointer flex-none"
+            [ class
+                (if model.reqCreating then
+                    "tc f7 tracked-wide ttu flex-none fg-ghost ba b--default b--dashed"
+
+                 else
+                    "req-btn tc f7 tracked-wide ttu pointer flex-none"
+                )
             , style "padding" "6px 16px"
-            , onClick (CreateRelease rel)
+            , if model.reqCreating then
+                style "cursor" "not-allowed"
+
+              else
+                onClick (CreateRelease rel)
             ]
-            [ text "+ REQUEST" ]
+            [ text
+                (if model.reqCreating then
+                    "..."
+
+                 else
+                    "+ REQUEST"
+                )
+            ]
         ]
 
 
