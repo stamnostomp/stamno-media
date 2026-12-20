@@ -146,9 +146,7 @@ itemDetailView model item =
                         ]
                         [ div [ class "f1 ttu b tracked-wide fg-primary" ]
                             [ text (Maybe.withDefault item.title (metaField model .title)) ]
-                        , details [ class "bg-panel ba b--default" ]
-                            [ summary [ class "pa2 f6 fg-secondary pointer" ] [ text "Details" ]
-                            , div [ class "pa2" ]
+                        , div [ class "bg-panel ba b--default pa2" ]
                                 [ div [ class "flex items-center gap-3 f6 fg-secondary flex-wrap" ]
                                     ([ span [] [ text (formatBytes item.size) ]
                                      , span [] [ text "·" ]
@@ -193,7 +191,6 @@ itemDetailView model item =
                                         )
                                     ]
                                 ]
-                            ]
                         , viewProgress maybeProgress
                         , div [ class "flex gap-4 mt2 items-center" ]
                             ([ button
