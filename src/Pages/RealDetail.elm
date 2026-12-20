@@ -54,7 +54,7 @@ seriesDetailView model item seriesName =
     div []
         [ div
             [ class "pointer pv3 ph4 f6 fg-secondary tracked-wide"
-            , onClick (NavigateTo model.previousScreen)
+            , onClick GoBack
             ]
             [ text "\u{2190} BACK" ]
         , div [ class "ph4" ]
@@ -115,7 +115,7 @@ itemDetailView model item =
             div []
                 [ div
                     [ class "pointer pv3 ph4 f6 fg-secondary tracked-wide"
-                    , onClick (NavigateTo model.previousScreen)
+                    , onClick GoBack
                     ]
                     [ text "← BACK" ]
                 , div

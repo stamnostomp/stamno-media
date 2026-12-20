@@ -269,6 +269,7 @@ init _ =
 
 type Msg
     = NavigateTo Screen
+    | GoBack
     | OpenDetail Int
     | OpenPlayer
     | OpenRealDetail Api.Item

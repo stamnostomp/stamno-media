@@ -469,12 +469,23 @@ languageName code =
 
 
 {-| m75: the "SKIP INTRO" button while the playhead is inside the intro
-range reported by the server (GET /Items/:id/Intro). Plain label only. -}
+range reported by the server (GET /Items/:id/Intro). Plain label only.
+
+Sanity checks (m107): hide when the range looks like bad auto-detection —
+intro starting at/near 0 (catches studio logos, not real title sequences),
+intro longer than 3 minutes, or invalid (start >= end). -}
 viewSkipIntro : Maybe ( Float, Float ) -> VideoState -> Html Msg
 viewSkipIntro intro videoState =
     case intro of
         Just ( start, end ) ->
-            if videoState.duration > 0 && videoState.currentTime >= start && videoState.currentTime < end - 1.5 then
+            let
+                duration = end - start
+                isValid =
+                    start >= 10          -- don't start at the very beginning
+                        && start < end   -- valid range
+                        && duration <= 180  -- max 3 minutes
+            in
+            if isValid && videoState.duration > 0 && videoState.currentTime >= start && videoState.currentTime < end - 1.5 then
                 div
                     [ class "absolute"
                     , style "right" "28px"

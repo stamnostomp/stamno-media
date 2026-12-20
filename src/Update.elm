@@ -42,6 +42,17 @@ update msg model =
                 ]
             )
 
+        GoBack ->
+            -- Swap screen and previousScreen so repeated back presses
+            -- toggle between the last two screens instead of getting stuck.
+            ( { model
+                | screen = model.previousScreen
+                , previousScreen = model.screen
+                , userMenuOpen = False
+              }
+            , Cmd.none
+            )
+
         OpenDetail titleId ->
             ( { model | screen = Detail, activeId = titleId }, Cmd.none )
 
