@@ -782,31 +782,20 @@ fetchPlaybackInfo token itemId toMsg =
 
 
 {-| m33/m89: absolute media URL for a server-relative path (e.g. a
-TranscodingUrl). m109: token appended as query param since hls.js and
-<video> cannot carry Authorization headers. Handles paths that already
-have query params (uses & instead of ?). -}
+TranscodingUrl). Auth via the fms_session cookie — the token must NOT
+appear in the URL (history/bookmarks/logs leak). -}
 transcodingSrc : Maybe String -> String -> String -> String
 transcodingSrc token base path =
-    let
-        separator = if String.contains "?" path then "&" else "?"
-        tokParam =
-            case token of
-                Just t ->
-                    if String.isEmpty t then ""
-                    else separator ++ "api_key=" ++ Url.percentEncode t
-                Nothing -> ""
-    in
-    base ++ path ++ tokParam
+    base ++ path
 
 
-{-| m32/m89: stream URL for direct play; the session cookie authenticates
-the <video src> (which cannot carry the X-Emby-Token header), so the
-token is appended as ?api_key= (m109 — the parameter was previously
-accepted but ignored, breaking playback when the session cookie was
-absent or SameSite-blocked). -}
+{-| m32/m89: stream URL for direct play. Auth via the fms_session cookie
+(set at login) — the token must NOT appear in the URL (history/bookmarks/
+logs leak). The token parameter is kept for call-site compatibility but
+is intentionally unused. -}
 streamUrl : Maybe String -> String -> String
 streamUrl token id =
-    baseUrl ++ "/stream/" ++ id ++ tokenQuery token
+    baseUrl ++ "/stream/" ++ id
 
 
 {-| m106: stream URL with version query parameter for multi-version items.
@@ -814,18 +803,7 @@ streamUrl token id =
 -}
 streamUrlVersion : Maybe String -> String -> Int -> String
 streamUrlVersion token id n =
-    streamUrl token id ++ (if n == 0 then "" else "&version=" ++ String.fromInt n)
-
-
-{-| m109: append the auth token as a query param for <video>/<img> tags
-that cannot carry Authorization headers. Returns "" when no token. -}
-tokenQuery : Maybe String -> String
-tokenQuery mTok =
-    case mTok of
-        Just t ->
-            if String.isEmpty t then ""
-            else "?api_key=" ++ Url.percentEncode t
-        Nothing -> ""
+    streamUrl token id ++ (if n == 0 then "" else "?version=" ++ String.fromInt n)
 
 
 {-| One media request from GET /Requests (m20a/m20b backend, PascalCase).

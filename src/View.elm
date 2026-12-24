@@ -312,16 +312,21 @@ viewUserMenu model =
                         , onClick CloseUserMenu
                         ]
                         [ text "API Docs" ]
-                    , case model.token of
-                        Just _ ->
-                            div
-                                [ class "db pa2 f7 ttu tracked-wide fg-muted req-row pointer"
-                                , onClick SignOut
-                                ]
-                                [ text "Sign out" ]
+                    -- m111: show Sign out whenever a session exists --
+                    -- either a header token (fresh login) or a
+                    -- cookie-restored session (authUser resolved via the
+                    -- HttpOnly fms_session cookie startup probe; the token
+                    -- itself is no longer persisted, so model.token stays
+                    -- Nothing after a reload)
+                    , if model.token /= Nothing || model.authUser /= Nothing then
+                        div
+                            [ class "db pa2 f7 ttu tracked-wide fg-muted req-row pointer"
+                            , onClick SignOut
+                            ]
+                            [ text "Sign out" ]
 
-                        Nothing ->
-                            text ""
+                      else
+                        text ""
                     ]
                 ]
 

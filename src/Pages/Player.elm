@@ -13,7 +13,8 @@ view : Model -> Html Msg
 view model =
     case model.nowPlaying of
         RealPlaying item ->
-            -- m32: pass the token so the <video src> can carry api_key=
+            -- m32/m89: token passed for call-site compatibility; auth is via
+            -- the fms_session cookie, never in the URL
             -- m74: skip-intro range + next downloaded episode for episodes
             -- m106: pass selectedVersion for multi-version items
             viewReal item model.token model.playSrc model.videoState model.controlsVisible model.resumeProgress model.subtitles model.ccOn model.intro (nextEpisodeItem model.library model.seriesDetail item) model.playDuration model.selectedVersion

@@ -13,12 +13,22 @@
   <script src="hls.min.js"></script>
   <script>
     var app = Elm.Main.init({ node: document.getElementById("app") });
-    app.ports.storeToken.subscribe(function(t) {
-      if (t) localStorage.setItem('fmsToken', t); else localStorage.removeItem('fmsToken');
-      // m89: drop the session cookie too on sign-out
-      document.cookie = 'fms_session=; Max-Age=0; Path=/';
+    // m111 (CWE-922): never persist the bearer token to localStorage -- it
+    // is readable by every script running in the origin and survives
+    // browser restarts. The HttpOnly fms_session cookie set at login
+    // carries the session across reloads (the server accepts it on every
+    // route), so nothing needs to be stored here. Drop any legacy copy
+    // left behind by older versions.
+    localStorage.removeItem('fmsToken');
+    app.ports.storeToken.subscribe(function() {
+      // m111: token dropped (sign-out / stale session) -- remove any legacy
+      // stored copy. The HttpOnly fms_session cookie itself can only be
+      // cleared by the server: Elm's SignOut calls POST /Users/Logout,
+      // which revokes the token and expires the cookie via Set-Cookie
+      // (document.cookie cannot touch an HttpOnly cookie).
+      localStorage.removeItem('fmsToken');
     });
-    app.ports.tokenStored.send(localStorage.getItem('fmsToken') || '');
+    app.ports.tokenStored.send('');
     app.ports.scrollRow.subscribe(function(msg) {
       var el = document.getElementById(msg.rowId);
       if (el) el.scrollBy({ left: msg.delta, behavior: 'smooth' });

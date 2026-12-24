@@ -172,9 +172,31 @@ update msg model =
 
                                 Nothing ->
                                     Cmd.none
+
+                        -- m113: push the new title onto the open detail item
+                        -- too, so the old release name cannot linger while
+                        -- the refetches are in flight
+                        syncItem it =
+                            case meta.title of
+                                Just t ->
+                                    { it | displayTitle = t }
+
+                                Nothing ->
+                                    it
                     in
-                    ( { model | itemMeta = Just meta, metaBusy = False, metaNote = Just "METADATA UPDATED", metaResults = [] }
-                      , Cmd.batch [ Api.fetchLibrary model.token GotLibrary, refreshMeta ]
+                    ( { model
+                        | itemMeta = Just meta
+                        , activeRealItem = Maybe.map syncItem model.activeRealItem
+                        , metaBusy = False
+                        , metaNote = Just "METADATA UPDATED"
+                        , metaResults = []
+                      }
+                    -- m113: force a reset of ALL feeds (library, new,
+                    -- popular, continue-watching, requests), not just the
+                    -- library -- the home hero and the rows cache
+                    -- displayTitle and kept showing the old release name
+                    -- after a metadata update
+                    , Cmd.batch [ fetchAll model.token, refreshMeta ]
                       )
 
                 Err _ ->
@@ -354,7 +376,7 @@ update msg model =
         GotPlaybackInfo result ->
             case result of
                 Ok pi ->
-                    -- m33: Transcode -> use the TranscodingUrl (with api_key);
+                    -- m33: Transcode -> use the TranscodingUrl (cookie auth);
                     -- DirectPlay -> playSrc stays Nothing (plain /stream/:id)
                     -- m86: also capture the probed real duration so the seek
                     -- bar/clock use it instead of the browser's growing one.
@@ -981,16 +1003,18 @@ update msg model =
                     else
                         ( model, Cmd.none )
 
-        GotStoredToken stored ->
-            if String.isEmpty stored then
-                ( model, Cmd.none )
-
-            else
-                -- m87: also resolve the user behind the stored token so the
-                -- admin-only UI (METADATA picker, dashboard) survives reloads
-                ( { model | token = Just stored }
-                , Cmd.batch [ fetchAll (Just stored), Api.fetchMe (Just stored) GotMe ]
-                )
+        GotStoredToken _ ->
+            -- m111 (CWE-922): the token is no longer persisted in
+            -- localStorage, so the port value is always "". The HttpOnly
+            -- fms_session cookie set at login carries the session across
+            -- reloads and the server accepts it on every route -- resolve
+            -- the session user through the cookie instead: fetchMe with no
+            -- header token (the browser attaches the cookie automatically).
+            -- This keeps the m87 behaviour (user name + admin-only UI
+            -- survive reloads) with no script-readable token storage. The
+            -- init fetches (Types.init, also cookie-only) already loaded
+            -- the data and set needsAuth.
+            ( model, Api.fetchMe Nothing GotMe )
 
         GotMe result ->
             case result of
@@ -998,11 +1022,18 @@ update msg model =
                     ( { model | authUser = Just { name = me.userName, isAdmin = me.isAdmin } }, Cmd.none )
 
                 Err err ->
-                    if isUnauthorized err then
-                        -- stale/invalid stored token: drop back to the login screen
+                    if isUnauthorized err && model.token /= Nothing then
+                        -- a presented header token was rejected server-side:
+                        -- drop back to the login screen
                         ( { model | token = Nothing, authUser = Nothing, needsAuth = True }, Ports.storeToken "" )
 
                     else
+                        -- m111: a 401 from the cookie-only startup probe (no
+                        -- header token presented) just means "no valid
+                        -- session cookie". In strict mode the init fetches
+                        -- already switched to the login screen on their own
+                        -- 401s; in open mode anonymous access is
+                        -- legitimate. Leave needsAuth alone either way.
                         ( model, Cmd.none )
 
         SetLoginUser v ->

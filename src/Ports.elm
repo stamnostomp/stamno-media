@@ -22,10 +22,14 @@ port videoStatus : ({ currentTime : Float, duration : Float, paused : Bool, mute
 port videoEnded : (String -> msg) -> Sub msg
 
 
-{-| Persist (or clear, on empty string) the auth token in localStorage. -}
+{-| Token dropped (sign-out / stale session). m111 (CWE-922): the token is
+no longer persisted in localStorage -- the JS subscriber only removes any
+legacy stored copy; the HttpOnly fms_session cookie carries the session. -}
 port storeToken : String -> Cmd msg
 
 
-{-| Push the token stored in localStorage at page load (empty string when
-none) so Elm can resume an existing session. -}
+{-| Startup ping from JS (always the empty string since m111: nothing is
+read from localStorage any more). Elm answers it by probing the session
+user through the HttpOnly fms_session cookie (GET /Users/Me with no header
+token) so the login survives reloads without script-readable storage. -}
 port tokenStored : (String -> msg) -> Sub msg

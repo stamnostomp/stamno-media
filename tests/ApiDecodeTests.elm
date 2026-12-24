@@ -27,17 +27,18 @@ suite =
         [ test "searchResultsDecoder reads the {Results, Errors} envelope" <|
             \_ ->
                 case Decode.decodeString Api.searchResultsDecoder envelopeSample of
-                    Ok releases ->
+                    Ok results ->
                         Expect.all
-                            [ \rs -> Expect.equal (List.length rs) 2
-                            , \rs -> Expect.equal (List.map .title rs) [ "Loop Movie 2020 1080p", "Loop Movie 2020 2160p" ]
-                            , \rs -> Expect.equal (List.map .trackerId rs) [ "seed", "seed" ]
-                            , \rs -> Expect.equal (List.map .sizeBytes rs) [ Just 2000000000, Nothing ]
-                            , \rs -> Expect.equal (List.map .seeders rs) [ Just 9, Nothing ]
-                            , \rs -> Expect.equal (List.map .magnet rs) [ Nothing, Just "magnet:?xt=urn:btih:zz" ]
-                            , \rs -> Expect.equal (List.map .downloadUrl rs) [ Just "/Indexers/seed/Download?r=abc", Nothing ]
+                            [ \r -> Expect.equal (List.length r.releases) 2
+                            , \r -> Expect.equal (List.map .title r.releases) [ "Loop Movie 2020 1080p", "Loop Movie 2020 2160p" ]
+                            , \r -> Expect.equal (List.map .trackerId r.releases) [ "seed", "seed" ]
+                            , \r -> Expect.equal (List.map .sizeBytes r.releases) [ Just 2000000000, Nothing ]
+                            , \r -> Expect.equal (List.map .seeders r.releases) [ Just 9, Nothing ]
+                            , \r -> Expect.equal (List.map .magnet r.releases) [ Nothing, Just "magnet:?xt=urn:btih:zz" ]
+                            , \r -> Expect.equal (List.map .downloadUrl r.releases) [ Just "/Indexers/seed/Download?r=abc", Nothing ]
+                            , \r -> Expect.equal r.errors [ ( "other", "not logged in (cookie missing/expired)" ) ]
                             ]
-                            releases
+                            results
 
                     Err err ->
                         Expect.fail (Decode.errorToString err)
@@ -120,7 +121,7 @@ suite =
         , test "m66 qParams single query has no separator" <|
             \_ ->
                 Expect.equal (Api.qParams [ "Shrek" ]) "q=Shrek"
-              , test "m34 itemMetadataDecoder: full metadata object (lowercase keys)" <|
+        , test "m34 itemMetadataDecoder: full metadata object (lowercase keys)" <|
             \_ ->
                 case Decode.decodeString Api.itemMetadataDecoder
                     """{"title":"Shrek","overview":"An ogre.","year":2001,"rating":8.1,"genres":["Animation","Comedy"],"providerIds":{"Tmdb":808}}""" of

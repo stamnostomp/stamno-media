@@ -100,7 +100,7 @@ suite =
                 Expect.all
                     [ .reqLiveSearchAcc >> Expect.equal Nothing
                     , .reqSearchPending >> Expect.equal (Just "matrix")
-                    , .reqLoading >> Expect.equal True
+                    , .reqSearching >> Expect.equal True
                     ]
                     fired
         , test "ticks without an armed timer do not re-arm the search" <|
@@ -118,7 +118,7 @@ suite =
                 Expect.all
                     [ .reqLiveSearchAcc >> Expect.equal Nothing
                     , .reqSearchPending >> Expect.equal Nothing
-                    , .reqLoading >> Expect.equal False
+                    , .reqSearching >> Expect.equal False
                     ]
                     afterTicks
         , test "a late response for an older query is ignored" <|
@@ -131,7 +131,7 @@ suite =
                         { original | reqQuery = "new" }
                 in
                 updateModel
-                    (Types.GotDiscoverSearch
+                    (Types.GotDiscoverSearch "old"
                         (Ok ( [ fakeItem ], [] ))
                     )
                     current
@@ -142,12 +142,12 @@ suite =
                 let
                     model =
                         discoverQueryModel "matrix"
-                        |> (\m -> { m | reqSearchPending = Just "matrix", reqLoading = True })
+                        |> (\m -> { m | reqSearchPending = Just "matrix", reqSearching = True })
                 in
-                updateModel (Types.GotDiscoverSearch (Ok ( [ fakeItem ], [] ))) model
+                updateModel (Types.GotDiscoverSearch "matrix" (Ok ( [ fakeItem ], [] ))) model
                     |> Expect.all
                         [ .searchMovies >> Expect.equal [ fakeItem ]
-                        , .reqLoading >> Expect.equal False
+                        , .reqSearching >> Expect.equal False
                         , .reqSearchPending >> Expect.equal Nothing
                         ]
         , test "switching tabs clears debounce and pending state" <|
